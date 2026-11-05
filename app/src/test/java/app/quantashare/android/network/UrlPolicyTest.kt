@@ -1,0 +1,26 @@
+package app.quantashare.android.network
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class UrlPolicyTest {
+    private val policy = UrlPolicy("https://files.example.test")
+    private val token = "a".repeat(43)
+    @Test fun acceptsOnlyCanonicalQuantaLinks() {
+        assertEquals(token, policy.parseShare("  ${policy.shareUrl(token)}  "))
+        assertEquals("https://files.example.test/s/$token/download", policy.downloadUrl(token).toString())
+        for (value in listOf(
+            "http://files.example.test/s/$token", "https://files.example.test.evil.test/s/$token",
+            "https://files.example.test:8443/s/$token", "https://user@files.example.test/s/$token",
+            "https://files.example.test/s/$token?redirect=1", "https://files.example.test/s/$token#secret",
+            "https://files.example.test/s/$token/download", "https://files.example.test/s/%61${token.drop(1)}",
+            "https://files.example.test/admin", "file:///s/$token", "javascript:alert(1)", token,
+        )) assertNull(value, policy.parseShare(value))
+    }
+    @Test fun rejectsInvalidOriginsIdentifiersAndHeaderInjection() {
+        assertThrows(IllegalArgumentException::class.java) { UrlPolicy("http://files.example.test") }
+        assertThrows(IllegalArgumentException::class.java) { UrlPolicy("https://files.example.test/api") }
+        assertThrows(IllegalArgumentException::class.java) { policy.uploadId("../../admin") }
+        assertThrows(IllegalArgumentException::class.java) { policy.token("a\r\nAuthorization: bad") }
+    }
+}

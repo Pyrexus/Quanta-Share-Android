@@ -1,0 +1,128 @@
+package app.quantashare.android.network
+
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+
+class QuantaApiTest {
+    private lateinit var server: MockWebServer
+    private lateinit var api: QuantaApi
+    private val id = UUID.randomUUID().toString()
+    private val token = "a".repeat(43)
+    private val hash = "b".repeat(64)
+    private val etag = "\"$hash-1\""
+    @Before fun setUp() {
+        val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("127.0.0.1").build()
+        val serverCertificates = HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val clientCertificates = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        server = MockWebServer().apply { useHttps(serverCertificates.sslSocketFactory(), false); start() }
+        val client = OkHttpClient.Builder().sslSocketFactory(clientCertificates.sslSocketFactory(), clientCertificates.trustManager).build()
+        api = QuantaApi(UrlPolicy(server.url("/").toString()), client)
+    }
+    @After fun tearDown() { server.shutdown() }
+    private fun reply(data: String, status: Int = 200) { server.enqueue(MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody("{\"data\":$data}")) }
+    private fun head(size: Long) = MockResponse().setHeader("Content-Length", size).setHeader("ETag", etag).setHeader("Accept-Ranges", "bytes")
+    @Test fun loadsConfigAndNeverSendsPrivateCredentials() = runBlocking {
+        reply("{\"enabled\":true,\"part_size\":8388608,\"public_origin\":\"${api.urls.origin}\"}")
+        assertTrue(api.config().enabled)
+        val request = server.takeRequest(); assertEquals("/v1/public/config", request.path); assertNull(request.getHeader("Authorization"))
+    }
+    @Test fun initializesLargeAndArbitraryFormatFilesWithLongSizes() = runBlocking {
+        val size = 17_179_869_185L
+        reply("{\"id\":\"$id\",\"upload_token\":\"$token\",\"part_size\":8388608,\"total_parts\":2049}", 201)
+        assertEquals(2049L, api.initialize("../archive.custom", size, "application/x-custom").total_parts)
+        val request = server.takeRequest(); val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals(size.toString(), body["size"]?.jsonPrimitive?.content)
+        assertEquals("archive.custom", body["name"]?.jsonPrimitive?.content)
+        assertNull(request.getHeader("Authorization"))
+    }
+    @Test fun streamsByteExactPartsWithOnlyTheirOwnCapabilityAndHash() = runBlocking {
+        val bytes = ByteArray(256_017) { (it % 251).toByte() }
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        reply("{\"part_number\":0,\"size\":${bytes.size}}")
+        var progress = 0L
+        api.putPart(id, token, 0, bytes.size.toLong(), digest, { ByteArrayInputStream(bytes) }) { progress = it }
+        val request = server.takeRequest()
+        assertEquals("Bearer $token", request.getHeader("Authorization")); assertEquals(digest, request.getHeader("X-Part-SHA256"))
+        assertArrayEquals(bytes, request.body.readByteArray()); assertEquals(bytes.size.toLong(), progress)
+    }
+    @Test fun pollsBackgroundVerificationAndChecksPublishedLinkOrigin() = runBlocking {
+        reply("{\"state\":\"finalizing\",\"retry_after\":2}", 202)
+        assertEquals(2L, (api.complete(id, token) as Completion.Pending).retryAfterSeconds)
+        reply("{\"file\":{\"id\":\"$id\",\"name\":\"file.bin\",\"size\":3,\"mime\":\"application/octet-stream\"},\"share\":{\"token\":\"$token\",\"url\":\"${api.urls.shareUrl(token)}\",\"download_url\":\"${api.urls.downloadUrl(token)}\"}}")
+        assertTrue(api.complete(id, token) is Completion.Published)
+        repeat(2) { assertEquals("/v1/public/uploads/$id/complete", server.takeRequest().path) }
+        reply("{\"file\":{\"id\":\"$id\",\"name\":\"file\",\"size\":3,\"mime\":\"text/plain\"},\"share\":{\"token\":\"$token\",\"url\":\"https://evil.test/s/$token\",\"download_url\":\"https://evil.test/file\"}}")
+        assertTrue(runCatching { api.complete(id, token) }.exceptionOrNull() is ProtocolException)
+    }
+    @Test fun acceptsOnlyExactRangesAndStrongUnchangedFileIdentity() = runBlocking {
+        server.enqueue(head(20))
+        val metadata = api.head(token); assertEquals(hash, metadata.sha256)
+        val bytes = byteArrayOf(3, 7, 9, 11)
+        server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", etag).setHeader("Content-Range", "bytes 4-7/20").setBody(Buffer().write(bytes)))
+        assertArrayEquals(bytes, api.range(token, metadata, 4, 7))
+        server.takeRequest(); val request = server.takeRequest()
+        assertEquals("bytes=4-7", request.getHeader("Range")); assertEquals(etag, request.getHeader("If-Range")); assertNull(request.getHeader("Authorization"))
+        for (response in listOf(
+            MockResponse().setResponseCode(200).setHeader("ETag", etag).setBody("oops"),
+            MockResponse().setResponseCode(206).setHeader("ETag", "\"changed\"").setHeader("Content-Range", "bytes 4-7/20").setBody("oops"),
+            MockResponse().setResponseCode(206).setHeader("ETag", etag).setHeader("Content-Range", "bytes 5-8/20").setBody("oops"),
+        )) { server.enqueue(response); assertTrue(runCatching { api.range(token, metadata, 4, 7) }.exceptionOrNull() is ProtocolException) }
+    }
+    @Test fun rejectsRedirectsWithoutForwardingUploadCapabilities() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://evil.test/steal"))
+        val error = runCatching { api.uploadState(id, token) }.exceptionOrNull()
+        assertTrue(error is ApiException); assertEquals(1, server.requestCount)
+    }
+    @Test fun rejectsOversizedMalformedAndInconsistentResponses() = runBlocking {
+        server.enqueue(MockResponse().setBody("x".repeat(256 * 1024 + 1)))
+        assertTrue(runCatching { api.config() }.exceptionOrNull() is ProtocolException)
+        server.enqueue(MockResponse().setBody("{broken"))
+        assertTrue(runCatching { api.config() }.exceptionOrNull() is ProtocolException)
+        reply("{\"id\":\"$id\",\"upload_token\":\"$token\",\"part_size\":0,\"total_parts\":0}", 201)
+        assertTrue(runCatching { api.initialize("zero.bin", 0, "application/octet-stream") }.exceptionOrNull() is ProtocolException)
+    }
+    @Test fun hidesRawBackendErrorsAndRespectsRetryAfter() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", 60).setBody("{\"error\":{\"code\":\"RATE_LIMITED\",\"message\":\"secret provider trace and credential\"}}"))
+        val error = runCatching { api.config() }.exceptionOrNull() as ApiException
+        assertEquals(60L, error.retryAfterSeconds); assertFalse(error.message!!.contains("secret"))
+    }
+    @Test fun doesNotTrustAnUnconfiguredTlsCertificate() = runBlocking {
+        val untrusted = QuantaApi(api.urls)
+        assertTrue(runCatching { untrusted.config() }.exceptionOrNull() is IOException)
+    }
+    @Test fun cancellingARequestCancelsItsSocketPromptly() = runBlocking {
+        server.enqueue(MockResponse().setBodyDelay(2, TimeUnit.SECONDS).setBody("{\"data\":{}}"))
+        assertTrue(runCatching { withTimeout(500) { api.config() } }.exceptionOrNull() is TimeoutCancellationException)
+    }
+    @Test fun retriesOnlyTransientReplaySafeFailuresAndStopsAtThreeAttempts() = runTest {
+        var attempts = 0
+        val failure = runCatching { replaySafe<Unit> { attempts++; throw ApiException("UNAVAILABLE", 503) } }.exceptionOrNull()
+        assertTrue(failure is ApiException); assertEquals(3, attempts)
+        attempts = 0
+        runCatching { replaySafe<Unit> { attempts++; throw ApiException("CONTENT_BLOCKED", 451) } }
+        assertEquals(1, attempts)
+        attempts = 0
+        runCatching { replaySafe<Unit> { attempts++; throw ApiException("RATE_LIMITED", 429, 60) } }
+        assertEquals(1, attempts)
+    }
+}
