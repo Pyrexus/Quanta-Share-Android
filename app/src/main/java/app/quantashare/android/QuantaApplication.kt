@@ -1,6 +1,8 @@
 package app.quantashare.android
 
 import android.app.Application
+import android.util.Log
+import androidx.work.Configuration
 import app.quantashare.android.data.TransferRepository
 import app.quantashare.android.network.QuantaApi
 import app.quantashare.android.network.UrlPolicy
@@ -16,8 +18,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.util.Base64
 
-class QuantaApplication : Application() {
+class QuantaApplication : Application(), Configuration.Provider {
     val graph: AppGraph by lazy { AppGraph(this) }
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().setMinimumLoggingLevel(Log.ERROR).setJobSchedulerJobIdRange(1_500_000_000, 1_500_010_000).build()
     override fun onCreate() { super.onCreate(); graph.notifications.createChannel() }
 }
 

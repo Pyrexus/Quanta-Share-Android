@@ -3,7 +3,6 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:colorAccent">#147A56</item>
-        <item name="android:windowSplashScreenBackground">#F8FAF7</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_quanta</item>
+        <item name="android:windowBackground">#F7F9F4</item>
     </style>
 </resources>
