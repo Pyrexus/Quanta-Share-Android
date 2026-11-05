@@ -31,6 +31,7 @@ class LiveTransferTest {
         val graph = (context.application as QuantaApplication).graph
         runBlocking { graph.repository.awaitLoaded(); graph.repository.reset(); graph.repository.preferences { it.copy(theme = AppTheme.LIGHT, protectScreens = false, reduceMotion = true) } }
         val root = File(context.filesDir, "qa").apply { mkdirs() }
+        File(root, "live-result.json").delete()
         val source = File(root, "quanta-android-validation.bin")
         val bytes = ByteArray(8 * 1024 * 1024 + 4099) { ((it * 31 + 17) % 251).toByte() }
         source.writeBytes(bytes)
@@ -47,7 +48,7 @@ class LiveTransferTest {
         check(uploaded.sha256 == sha && uploaded.uploadToken == null && !graph.cache.exists(uploaded.id))
         val token = checkNotNull(uploaded.shareToken)
         val file = runBlocking { graph.api.share(token) }
-        val target = File(root, "quanta-android-verified-download.bin").apply { createNewFile() }
+        val target = File(root, "quanta-android-verified-download.bin").apply { writeBytes(ByteArray(0)) }
         val destination = FileProvider.getUriForFile(context, "${context.packageName}.qa.files", target)
         runBlocking { graph.transfers.download(token, file, destination.toString()) }
         compose.waitUntil(180_000) { graph.repository.state.value.records.any { it.kind == TransferKind.DOWNLOAD && it.status in setOf(TransferStatus.COMPLETE, TransferStatus.FAILED, TransferStatus.PAUSED) } }

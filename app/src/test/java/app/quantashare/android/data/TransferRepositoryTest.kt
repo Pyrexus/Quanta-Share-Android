@@ -60,6 +60,21 @@ class TransferRepositoryTest {
             repository.reset(); assertNull(repository.error.value)
         } finally { scope.cancel() }
     }
+    @Test fun interruptedCancellationRestoresARetryableStateWithoutLosingTheCapability() = runBlocking {
+        val root = Files.createTempDirectory("quanta-cancellation").toFile(); val cipher = cipher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val id = UUID.randomUUID().toString()
+            val repository = TransferRepository(root, cipher, scope)
+            repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "pending.bin", epoch = 8,
+                status = TransferStatus.CANCELLING, uploadToken = "retained-upload-capability")))
+            val restored = TransferRepository(root, cipher, scope); restored.awaitLoaded()
+            assertEquals(TransferStatus.PAUSED, restored.record(id)?.status)
+            assertEquals("CANCEL_UNCONFIRMED", restored.record(id)?.errorCode)
+            assertEquals("retained-upload-capability", restored.record(id)?.uploadToken)
+            assertEquals(8L, restored.record(id)?.epoch)
+        } finally { scope.cancel() }
+    }
     @Test fun fullHistoryReopensWithEncryptionOverheadAndRejectsAdditionalEntries() = runBlocking {
         val root = Files.createTempDirectory("quanta-full-history").toFile(); val cipher = cipher()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

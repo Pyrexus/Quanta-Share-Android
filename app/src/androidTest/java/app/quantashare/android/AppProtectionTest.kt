@@ -10,7 +10,17 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.lifecycle.Lifecycle
 import app.quantashare.android.data.AppTheme
+import app.quantashare.android.data.TransferKind
+import app.quantashare.android.data.TransferRecord
+import app.quantashare.android.data.TransferStatus
+import java.util.UUID
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -64,5 +74,22 @@ class AppProtectionTest {
         compose.runOnUiThread { compose.activity.intent = launchIntent }
         compose.onNodeWithTag("home.choose").assertIsDisplayed()
         assertEquals(0, graph.repository.state.value.records.size)
+    }
+    @Test fun interruptedCancellationRetainsItsCapabilityAndDoesNotStayStuck() = runBlocking {
+        val graph = (compose.activity.application as QuantaApplication).graph
+        val id = UUID.randomUUID().toString()
+        val entered = CompletableDeferred<Unit>(); val release = CompletableDeferred<Unit>()
+        val holder = launch(Dispatchers.Default) { graph.engine.locked(id) { entered.complete(Unit); release.await() } }
+        try {
+            entered.await()
+            graph.repository.add(listOf(TransferRecord(id, jobId = 7001, kind = TransferKind.UPLOAD, name = "cancel-fixture.bin",
+                status = TransferStatus.PAUSED, uploadId = UUID.randomUUID().toString(), uploadToken = "a".repeat(43))))
+            val cancellation = launch(Dispatchers.Default) { graph.transfers.cancel(id) }
+            withTimeout(10_000) { graph.repository.state.first { value -> value.records.any { it.id == id && it.status == TransferStatus.CANCELLING } } }
+            cancellation.cancelAndJoin()
+            assertEquals(TransferStatus.PAUSED, graph.repository.record(id)?.status)
+            assertEquals("CANCEL_UNCONFIRMED", graph.repository.record(id)?.errorCode)
+            assertEquals("a".repeat(43), graph.repository.record(id)?.uploadToken)
+        } finally { release.complete(Unit); holder.cancelAndJoin() }
     }
 }

@@ -28,7 +28,9 @@ import app.quantashare.android.util.FileRules
 import java.security.SecureRandom
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -140,7 +142,7 @@ class TransferCoordinator(
             val row = repository.update(id, old.epoch) { it.copy(status = TransferStatus.CANCELLING, epoch = it.epoch + 1, error = null) }
             stop(old); row
         } ?: return@withContext
-        engine.locked(id) {
+        try { engine.locked(id) {
             try {
                 if (item.uploadId != null && item.uploadToken != null) {
                     api.abort(item.uploadId, item.uploadToken)
@@ -158,11 +160,18 @@ class TransferCoordinator(
                 }
                 finishCancellation(item)
             } catch (error: Exception) {
+                if (error is CancellationException) throw error
                 if (error is ApiException && error.status in setOf(401, 404, 410)) finishCancellation(item)
                 else repository.update(id, item.epoch) { it.copy(status = TransferStatus.PAUSED,
                     error = if (error is ApiException && error.code == "UPLOAD_BUSY") "Verification is already running. Resume to retrieve the link, or cancel again later."
                         else "Cancellation could not be confirmed. Your progress is retained; try cancelling again.", errorCode = "CANCEL_UNCONFIRMED") }
             }
+        } } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) {
+                repository.update(id, item.epoch) { if (it.status == TransferStatus.CANCELLING) it.copy(status = TransferStatus.PAUSED,
+                    error = "Cancellation was interrupted. Cancel again to confirm cleanup, or resume when you are ready.", errorCode = "CANCEL_UNCONFIRMED") else it }
+            }
+            throw cancelled
         }
     }
     private suspend fun finishCancellation(item: TransferRecord) {

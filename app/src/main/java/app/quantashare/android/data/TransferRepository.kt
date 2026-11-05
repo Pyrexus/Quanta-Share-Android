@@ -41,7 +41,12 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
                     try {
                         val loaded = json.decodeFromString<AppState>(plain.toString(Charsets.UTF_8))
                         mutable.value = loaded.copy(records = loaded.records.map {
-                            if (it.status.running) it.copy(status = TransferStatus.PAUSED, error = "Transfer interrupted. Resume when you are ready.") else it
+                            when {
+                                it.status == TransferStatus.CANCELLING -> it.copy(status = TransferStatus.PAUSED,
+                                    error = "Cancellation was interrupted. Cancel again to confirm cleanup, or resume when you are ready.", errorCode = "CANCEL_UNCONFIRMED")
+                                it.status.running -> it.copy(status = TransferStatus.PAUSED, error = "Transfer interrupted. Resume when you are ready.")
+                                else -> it
+                            }
                         })
                     } finally { plain.fill(0) }
                 }
