@@ -25,6 +25,10 @@ class EncryptedFileCache(private val root: File, private val vault: VaultCipher)
     }
     fun delete(id: String) { file(id).delete() }
     fun exists(id: String): Boolean = file(id).exists()
+    fun clear() {
+        root.listFiles()?.filter { Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\\.qsf").matches(it.name) }
+            ?.forEach { require(it.canonicalFile.parentFile == root.canonicalFile); it.delete() }
+    }
     fun usableSpace(): Long = root.apply { mkdirs() }.usableSpace
 
     fun create(id: String) {

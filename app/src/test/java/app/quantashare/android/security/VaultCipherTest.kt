@@ -49,7 +49,7 @@ class VaultCipherTest {
         val root = Files.createTempDirectory("quanta-test").toFile()
         val cache = EncryptedFileCache(root, cipher()); val id = UUID.randomUUID().toString()
         cache.create(id); cache.append(id, byteArrayOf(1, 2, 3), 0)
-        val file = File(root, "$id.qsf"); val bytes = file.readBytes().also { it[it.lastIndex] = 0 }; file.writeBytes(bytes)
+        val file = File(root, "$id.qsf"); val bytes = file.readBytes().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }; file.writeBytes(bytes)
         assertThrows(Exception::class.java) { cache.open(id).use { it.readBytes() } }
         assertThrows(Exception::class.java) { cache.create("../../escape") }
     }

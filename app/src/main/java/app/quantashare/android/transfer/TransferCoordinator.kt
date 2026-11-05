@@ -191,7 +191,10 @@ class TransferCoordinator(
             // Retained unfinished uploads must be cancelled rather than silently losing their capabilities.
             require(repository.error.value != null || repository.state.value.records.none { it.kind == TransferKind.UPLOAD && it.status !in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED) })
             repository.state.value.records.forEach { stop(it); runCatching { cache.delete(it.id) } }
-            repository.reset()
+            if (Build.VERSION.SDK_INT >= 34) context.getSystemService(JobScheduler::class.java).cancelAll()
+            else WorkManager.getInstance(context).cancelAllWork()
+            cache.clear()
+            repository.reset(keepPreferences = true)
         }
     }
     suspend fun recoverQueued() = withContext(Dispatchers.IO) {

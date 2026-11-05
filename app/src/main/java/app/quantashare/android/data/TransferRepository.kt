@@ -88,8 +88,8 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
         val next = mutable.value.copy(records = mutable.value.records.filterNot { row -> row.id == id })
         save(next); mutable.value = next
     }
-    suspend fun reset() = mutex.withLock {
+    suspend fun reset(keepPreferences: Boolean = false) = mutex.withLock {
         awaitLoaded(); loadError.value = null
-        val next = AppState(); save(next); mutable.value = next
+        val next = AppState(preferences = if (keepPreferences) mutable.value.preferences else Preferences()); save(next); mutable.value = next
     }
 }
