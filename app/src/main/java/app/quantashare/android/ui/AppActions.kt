@@ -1,0 +1,41 @@
+package app.quantashare.android.ui
+
+import app.quantashare.android.data.Preferences
+import app.quantashare.android.data.SelectedFile
+import app.quantashare.android.data.ServiceStatus
+import app.quantashare.android.data.TransferRecord
+import app.quantashare.android.network.SharedFile
+
+data class ReceiveState(val open: Boolean = false, val input: String = "", val loading: Boolean = false,
+    val error: String? = null, val file: SharedFile? = null, val token: String? = null)
+data class TransientState(val receive: ReceiveState = ReceiveState(), val incomingFiles: List<SelectedFile> = emptyList(),
+    val service: ServiceStatus = ServiceStatus(), val route: String? = null)
+
+/** Platform actions stay out of the composables so the real screens can be tested independently. */
+data class AppActions(
+    val chooseFiles: () -> Unit = {},
+    val openReceive: (String) -> Unit = {},
+    val editReceive: (String) -> Unit = {},
+    val inspectLink: () -> Unit = {},
+    val dismissReceive: () -> Unit = {},
+    val pasteLink: () -> Unit = {},
+    val download: (String, SharedFile) -> Unit = { _, _ -> },
+    val pause: (String) -> Unit = {},
+    val resume: (String) -> Unit = {},
+    val cancel: (String) -> Unit = {},
+    val remove: (String) -> Unit = {},
+    val saveElsewhere: (TransferRecord) -> Unit = {},
+    val favorite: (String) -> Unit = {},
+    val copy: (String) -> Unit = {},
+    val share: (String) -> Unit = {},
+    val openFile: (TransferRecord) -> Unit = {},
+    val preferences: ((Preferences) -> Preferences) -> Unit = {},
+    val appLock: (Boolean) -> Unit = {},
+    val reset: () -> Unit = {},
+    val refreshService: () -> Unit = {},
+    val docs: (String) -> Unit = {},
+    val report: (String?) -> Unit = {},
+    val confirmIncoming: () -> Unit = {},
+    val dismissIncoming: () -> Unit = {},
+    val routeConsumed: () -> Unit = {},
+)
