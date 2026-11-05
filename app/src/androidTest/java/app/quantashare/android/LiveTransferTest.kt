@@ -27,6 +27,7 @@ class LiveTransferTest {
     @Test fun realNativeUploadAndVerifiedRangeDownload() {
         assumeTrue("Pass -e liveApi true to enable the production smoke test.", InstrumentationRegistry.getArguments().getString("liveApi") == "true")
         val context = compose.activity
+        val launchIntent = context.intent
         val graph = (context.application as QuantaApplication).graph
         runBlocking { graph.repository.awaitLoaded(); graph.repository.reset(); graph.repository.preferences { it.copy(theme = AppTheme.LIGHT, protectScreens = false, reduceMotion = true) } }
         val root = File(context.filesDir, "qa").apply { mkdirs() }
@@ -35,6 +36,7 @@ class LiveTransferTest {
         source.writeBytes(bytes)
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
         val sourceUri = FileProvider.getUriForFile(context, "${context.packageName}.qa.files", source)
+        try {
         compose.runOnUiThread { context.startActivity(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("application/octet-stream")
             .putExtra(Intent.EXTRA_STREAM, sourceUri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
         compose.waitUntil(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("incoming.confirm")).fetchSemanticsNodes().isNotEmpty() }
@@ -54,5 +56,10 @@ class LiveTransferTest {
         check(target.length() == bytes.size.toLong() && MessageDigest.getInstance("SHA-256").digest(target.readBytes()).hex() == sha)
         check(!graph.cache.exists(downloaded.id))
         File(root, "live-result.json").writeText("""{"status":"passed","sdk":${Build.VERSION.SDK_INT},"bytes":${bytes.size},"sha256":"$sha","upload_parts":${uploaded.nextPart},"bounded_download":true,"private_cache_cleared":true,"scope":"Real synthetic anonymous upload and download from Android; no admin credentials."}""")
+        } finally {
+            // ActivityScenario matches lifecycle callbacks against its launch intent.
+            // MainActivity correctly replaces that intent when accepting a new share.
+            compose.runOnUiThread { context.intent = launchIntent }
+        }
     }
 }
