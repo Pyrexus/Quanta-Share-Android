@@ -22,12 +22,17 @@ class UrlPolicy(origin: String) {
     }
     fun shareUrl(token: String): String = endpoint("s", token(token)).toString()
     fun downloadUrl(token: String): HttpUrl = endpoint("s", token(token), "download")
-    fun parseShare(input: String): String? = runCatching {
+    fun parseShare(input: String): String? = parse(input, allowDownload = false)
+    /** Android also routes the exact download URL to us; always show its canonical share page. */
+    fun normalizeIncomingShare(input: String): String? = parse(input, allowDownload = true)?.let(::shareUrl)
+    private fun parse(input: String, allowDownload: Boolean): String? = runCatching {
         if (input.length > 2048) return null
         val url = input.trim().toHttpUrl()
         if (!owns(url) || url.query != null || url.fragment != null) return null
         val parts = url.pathSegments
-        if (parts.size != 2 || parts[0] != "s" || url.encodedPath != "/s/${parts[1]}") return null
+        if (parts.size !in 2..3 || parts[0] != "s") return null
+        val suffix = if (parts.size == 3 && allowDownload && parts[2] == "download") "/download" else ""
+        if (parts.size == 3 && suffix.isEmpty() || url.encodedPath != "/s/${parts[1]}$suffix") return null
         token(parts[1])
     }.getOrNull()
 }

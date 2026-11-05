@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
@@ -146,7 +147,7 @@ class MainActivity : FragmentActivity() {
                             Text("Your corner.\nYour key.", style = MaterialTheme.typography.headlineLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             Text("Unlock to see your files and saved links.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             authError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
-                            Button({ authenticate("unlock") }, Modifier.fillMaxWidth().height(54.dp)) { Text("Unlock Quanta Share") }
+                            Button({ authenticate("unlock") }, Modifier.fillMaxWidth().height(54.dp).testTag("lock.unlock")) { Text("Unlock Quanta Share") }
                             if (!lockAvailable) TextButton({ openExternal(Intent(Settings.ACTION_SECURITY_SETTINGS)) }) { Text("Set up a device screen lock") }
                         } else QuantaApp(state, ui, actions(), lockAvailable, historyError)
                         if (!locked) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 96.dp))
@@ -250,7 +251,7 @@ class MainActivity : FragmentActivity() {
             model.graph.repository.awaitLoaded()
             if (incoming.getBooleanExtra("open_transfers", false)) model.openTransfers()
             when (incoming.action) {
-                Intent.ACTION_VIEW -> incoming.data?.toString()?.takeIf { model.graph.api.urls.parseShare(it) != null }?.let(model::openReceive)
+                Intent.ACTION_VIEW -> incoming.data?.toString()?.let(model.graph.api.urls::normalizeIncomingShare)?.let(model::openReceive)
                 Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                     val streams = if (incoming.action == Intent.ACTION_SEND_MULTIPLE) IntentCompat.getParcelableArrayListExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterIsInstance<Uri>()
                         else listOfNotNull(IntentCompat.getParcelableExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java))

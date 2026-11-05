@@ -23,4 +23,15 @@ class UrlPolicyTest {
         assertThrows(IllegalArgumentException::class.java) { policy.uploadId("../../admin") }
         assertThrows(IllegalArgumentException::class.java) { policy.token("a\r\nAuthorization: bad") }
     }
+    @Test fun directDownloadsNormalizeWithoutAcceptingOtherPathsOrOrigins() {
+        assertEquals(policy.shareUrl(token), policy.normalizeIncomingShare(policy.downloadUrl(token).toString()))
+        assertEquals(policy.shareUrl(token), policy.normalizeIncomingShare(policy.shareUrl(token)))
+        assertNull(policy.parseShare(policy.downloadUrl(token).toString()))
+        for (url in listOf(
+            "https://evil.test/s/$token/download", "https://files.example.test/s/$token/download?redirect=1",
+            "https://files.example.test/s/$token/download#private", "https://files.example.test/s/$token/download/more",
+            "https://files.example.test/s/$token/%64ownload", "https://files.example.test/s/$token/preview",
+            "https://user@files.example.test/s/$token/download", "http://files.example.test/s/$token/download",
+        )) assertNull(url, policy.normalizeIncomingShare(url))
+    }
 }
