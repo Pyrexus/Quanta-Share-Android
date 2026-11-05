@@ -1,0 +1,277 @@
+package app.quantashare.android.transfer
+
+import app.quantashare.android.data.TransferKind
+import app.quantashare.android.data.TransferRecord
+import app.quantashare.android.data.TransferRepository
+import app.quantashare.android.data.TransferStatus
+import app.quantashare.android.network.ApiException
+import app.quantashare.android.network.Completion
+import app.quantashare.android.network.DownloadMetadata
+import app.quantashare.android.network.ProtocolException
+import app.quantashare.android.network.QuantaApi
+import app.quantashare.android.network.UploadState
+import app.quantashare.android.network.replaySafe
+import app.quantashare.android.security.EncryptedFileCache
+import app.quantashare.android.util.DOWNLOAD_RANGE_BYTES
+import app.quantashare.android.util.ENCRYPTED_RECORD_BYTES
+import app.quantashare.android.util.FileRules
+import app.quantashare.android.util.MAX_SAFE_BYTES
+import java.io.IOException
+import java.io.InputStream
+import java.security.GeneralSecurityException
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+
+class TransferFailure(val code: String, message: String) : IOException(message)
+private class Superseded : CancellationException("Transfer control changed")
+fun ByteArray.hex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+/** Bounded memory, authenticated local snapshots, durable checkpoints, and epoch-based controls. */
+class TransferEngine(
+    private val repository: TransferRepository,
+    private val cache: EncryptedFileCache,
+    private val api: QuantaApi,
+    private val content: ContentAccess,
+) {
+    private val slots = Semaphore(2)
+    private val locks = ConcurrentHashMap<String, Mutex>()
+    suspend fun <T> locked(id: String, block: suspend () -> T): T = locks.getOrPut(id) { Mutex() }.withLock { block() }
+
+    suspend fun run(id: String, epoch: Long, notify: (TransferRecord) -> Unit = {}) = withContext(Dispatchers.IO) {
+        repository.awaitLoaded()
+        slots.withPermit {
+            locked(id) {
+                val initial = repository.record(id) ?: return@locked
+                if (initial.epoch != epoch || initial.status !in setOf(TransferStatus.QUEUED, TransferStatus.PAUSED)) return@locked
+                try {
+                    if (initial.status == TransferStatus.PAUSED) repository.update(id, epoch) { it.copy(status = TransferStatus.QUEUED) }
+                    if (initial.kind == TransferKind.UPLOAD) upload(id, epoch, notify) else download(id, epoch, notify)
+                } catch (cancelled: CancellationException) {
+                    withContext(NonCancellable) {
+                        repository.update(id, epoch) { row ->
+                            if (row.status.pending && row.status != TransferStatus.CANCELLING) row.copy(status = TransferStatus.PAUSED, error = "Transfer paused. Resume when you are ready.") else row
+                        }
+                    }
+                    throw cancelled
+                } catch (error: Exception) {
+                    val (code, message) = when (error) {
+                        is TransferFailure -> error.code to (error.message ?: "The transfer could not finish.")
+                        is ApiException -> error.code to (error.message ?: "The service is unavailable.")
+                        is ProtocolException -> "RESPONSE_INVALID" to (error.message ?: "The server response could not be verified.")
+                        is GeneralSecurityException, is IllegalArgumentException -> "LOCAL_INTEGRITY" to "The private file copy could not be verified. Remove this transfer and choose the file again."
+                        is SecurityException -> "SOURCE_PERMISSION" to "Android could not open this file. Choose it again or select another save location."
+                        is IOException -> "CONNECTION_LOST" to "The connection or file access was interrupted. Your progress is saved; resume to try again."
+                        else -> "TRANSFER_FAILED" to "The transfer could not finish. Your progress is saved; try again."
+                    }
+                    repository.update(id, epoch) { if (it.status == TransferStatus.COMPLETE) it else it.copy(status = TransferStatus.FAILED, error = message, errorCode = code) }?.let(notify)
+                }
+            }
+        }
+    }
+    private suspend fun row(id: String, epoch: Long): TransferRecord {
+        currentCoroutineContext().ensureActive()
+        return repository.record(id)?.takeIf { it.epoch == epoch && it.status.pending && it.status != TransferStatus.CANCELLING } ?: throw Superseded()
+    }
+    private suspend fun change(id: String, epoch: Long, notify: (TransferRecord) -> Unit, transform: (TransferRecord) -> TransferRecord): TransferRecord {
+        row(id, epoch)
+        return repository.update(id, epoch, transform)?.also(notify) ?: throw Superseded()
+    }
+    private fun progress(id: String, epoch: Long, bytes: Long, notify: (TransferRecord) -> Unit) {
+        repository.progress(id, epoch, bytes)
+        repository.record(id)?.takeIf { it.epoch == epoch && it.status.running }?.let(notify)
+    }
+    private suspend fun snapshot(id: String, epoch: Long, notify: (TransferRecord) -> Unit): TransferRecord {
+        var item = row(id, epoch)
+        if (item.cacheReady) {
+            if (!cache.exists(id)) throw TransferFailure("SOURCE_UNAVAILABLE", "The private file copy is missing. Remove this transfer and choose the file again.")
+            return item
+        }
+        change(id, epoch, notify) { it.copy(status = TransferStatus.PREPARING, progressBytes = 0, cachedBytes = 0, error = null, errorCode = null) }
+        if (item.size > 0 && item.size > cache.usableSpace() - 3L * ENCRYPTED_RECORD_BYTES) throw TransferFailure("STORAGE_FULL", "Not enough space for a private transfer copy. Free some device storage, then resume.")
+        val source = item.sourceUri ?: throw TransferFailure("SOURCE_UNAVAILABLE", "Choose this file again to upload it.")
+        cache.create(id)
+        val hash = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(ENCRYPTED_RECORD_BYTES)
+        var bytes = 0L
+        var index = 0L
+        try {
+            content.source(source).use { input ->
+                while (true) {
+                    row(id, epoch)
+                    val count = readChunk(input, buffer)
+                    if (count == 0) break
+                    if (bytes > MAX_SAFE_BYTES - count) throw TransferFailure("SIZE_UNSUPPORTED", "This file exceeds the service's byte representation. Choose a smaller file.")
+                    if (cache.usableSpace() < count + 3L * ENCRYPTED_RECORD_BYTES) throw TransferFailure("STORAGE_FULL", "Device storage is full. Free some space, then resume.")
+                    val chunk = if (count == buffer.size) buffer else buffer.copyOf(count)
+                    try { index = cache.append(id, chunk, index); hash.update(chunk) }
+                    finally { if (chunk !== buffer) chunk.fill(0) }
+                    bytes += count; progress(id, epoch, bytes, notify)
+                }
+            }
+        } finally { buffer.fill(0) }
+        item = change(id, epoch, notify) { it.copy(cacheReady = true, cachedBytes = bytes, size = bytes, sha256 = hash.digest().hex(), sourceUri = null, progressBytes = 0) }
+        content.releaseSource(source)
+        return item
+    }
+    private suspend fun upload(id: String, epoch: Long, notify: (TransferRecord) -> Unit) {
+        var item = snapshot(id, epoch, notify)
+        item = change(id, epoch, notify) { it.copy(status = TransferStatus.UPLOADING, error = null, errorCode = null, progressBytes = minOf(it.nextPart * it.partSize, it.size)) }
+        var retryVerification = false
+        if (item.uploadId != null && item.uploadToken != null) {
+            var status = replaySafe { api.uploadState(checkNotNull(item.uploadId), checkNotNull(item.uploadToken)) }
+            if (status.state == "aborted" || (status.state in setOf("pending", "uploading") && status.expires_at <= System.currentTimeMillis())) {
+                item = change(id, epoch, notify) { it.copy(uploadId = null, uploadToken = null, partSize = 0, nextPart = 0, progressBytes = 0) }
+            } else {
+                if (status.part_size != item.partSize || status.total_parts != FileRules.parts(item.size, item.partSize)) throw ProtocolException()
+                retryVerification = status.finalization_error != null
+                if (status.state in setOf("completing", "completed")) {
+                    item = change(id, epoch, notify) { it.copy(nextPart = status.total_parts, progressBytes = it.size) }
+                } else {
+                    if (status.state !in setOf("pending", "uploading")) throw ProtocolException()
+                    var next = contiguous(status, 0)
+                    while (status.next_cursor != null && next == status.next_cursor?.toLongOrNull()) {
+                        val cursor = status.next_cursor
+                        status = replaySafe { api.uploadState(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), cursor) }
+                        next = contiguous(status, next)
+                    }
+                    item = change(id, epoch, notify) { it.copy(nextPart = next, progressBytes = minOf(next * it.partSize, it.size)) }
+                }
+            }
+        }
+        if (item.uploadId == null || item.uploadToken == null) {
+            val session = api.initialize(item.name, item.size, item.mime)
+            item = change(id, epoch, notify) { it.copy(uploadId = session.id, uploadToken = session.upload_token, partSize = session.part_size, nextPart = 0) }
+        }
+        val total = FileRules.parts(item.size, item.partSize)
+        while (item.nextPart < total) {
+            row(id, epoch)
+            val number = item.nextPart
+            val offset = number * item.partSize
+            val count = minOf(item.partSize, item.size - offset)
+            val hash = cache.open(id, offset).use { hash(it, count) }
+            replaySafe {
+                row(id, epoch)
+                api.putPart(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), number, count, hash,
+                    { cache.open(id, offset) }, { progress(id, epoch, offset + it, notify) })
+            }
+            item = change(id, epoch, notify) { it.copy(nextPart = number + 1, progressBytes = offset + count) }
+        }
+        item = change(id, epoch, notify) { it.copy(status = TransferStatus.VERIFYING, progressBytes = it.size) }
+        var checks = 0
+        while (true) {
+            row(id, epoch)
+            val result = replaySafe { api.complete(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), retryVerification) }
+            retryVerification = false
+            when (result) {
+                is Completion.Pending -> {
+                    if (++checks > 300) throw TransferFailure("VERIFICATION_PENDING", "Verification is taking longer than usual. Resume later to check the result.")
+                    delay(result.retryAfterSeconds * 1000)
+                }
+                is Completion.Published -> {
+                    if (result.value.file.size != item.size) throw ProtocolException("The uploaded file size could not be verified. Resume to check again.")
+                    val metadata = replaySafe { api.head(result.value.share.token) }
+                    if (metadata.size != item.size || metadata.sha256 != item.sha256) throw TransferFailure("HASH_MISMATCH", "File verification failed. The share link was not added to your library.")
+                    change(id, epoch, notify) { it.copy(status = TransferStatus.COMPLETE, shareToken = result.value.share.token, shareUrl = result.value.share.url,
+                        uploadToken = null, uploadId = null, cacheReady = false, cachedBytes = 0, etag = metadata.etag, error = null, errorCode = null) }
+                    runCatching { cache.delete(id) }
+                    return
+                }
+            }
+        }
+    }
+    private fun contiguous(state: UploadState, start: Long): Long {
+        var next = start
+        for (part in state.parts.sortedBy { it.part_number }) {
+            if (part.part_number < next) continue
+            if (part.part_number != next || part.status != "ready") break
+            next++
+        }
+        return next
+    }
+    private suspend fun download(id: String, epoch: Long, notify: (TransferRecord) -> Unit) {
+        var item = change(id, epoch, notify) { it.copy(status = TransferStatus.DOWNLOADING, progressBytes = it.cachedBytes, error = null, errorCode = null) }
+        val token = item.shareToken ?: throw TransferFailure("LINK_INVALID", "Paste a valid Quanta Share link.")
+        if (!item.cacheReady) {
+            val metadata = replaySafe { api.head(token) }
+            if (item.size >= 0 && metadata.size != item.size || item.etag != null && metadata.etag != item.etag) throw TransferFailure("FILE_CHANGED", "The file changed. Remove this download and start it again.")
+            item = change(id, epoch, notify) { it.copy(size = metadata.size, etag = metadata.etag, sha256 = metadata.sha256) }
+            if (metadata.size - item.cachedBytes > cache.usableSpace() - 3L * ENCRYPTED_RECORD_BYTES) throw TransferFailure("STORAGE_FULL", "Not enough space for a verified download. Free device storage, then resume.")
+            var index = cache.truncate(id, item.cachedBytes)
+            val digest = MessageDigest.getInstance("SHA-256")
+            cache.open(id).use { input -> digestInput(input, digest, item.cachedBytes) }
+            while (item.cachedBytes < metadata.size) {
+                row(id, epoch)
+                val start = item.cachedBytes
+                val end = minOf(start + DOWNLOAD_RANGE_BYTES - 1, metadata.size - 1)
+                val bytes = replaySafe { row(id, epoch); api.range(token, metadata, start, end) }
+                try {
+                    row(id, epoch)
+                    index = cache.append(id, bytes, index); digest.update(bytes)
+                    item = change(id, epoch, notify) { it.copy(cachedBytes = end + 1, progressBytes = end + 1) }
+                } finally { bytes.fill(0) }
+            }
+            change(id, epoch, notify) { it.copy(status = TransferStatus.VERIFYING) }
+            if (digest.digest().hex() != metadata.sha256) throw TransferFailure("HASH_MISMATCH", "Download verification failed. Remove this transfer and try the link again.")
+            item = change(id, epoch, notify) { it.copy(cacheReady = true) }
+        }
+        val destination = item.destinationUri ?: throw TransferFailure("SAVE_FAILED", "Choose a location to save your verified file.")
+        change(id, epoch, notify) { it.copy(status = TransferStatus.SAVING, progressBytes = 0) }
+        val buffer = ByteArray(64 * 1024)
+        try {
+            content.destination(destination).use { output ->
+                cache.open(id).use { input ->
+                    var copied = 0L
+                    while (true) {
+                        row(id, epoch)
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        output.write(buffer, 0, count); copied += count; progress(id, epoch, copied, notify)
+                    }
+                    if (copied != item.size) throw TransferFailure("LOCAL_INTEGRITY", "The private download copy is incomplete. Restart the download.")
+                    output.flush()
+                }
+            }
+        } finally { buffer.fill(0) }
+        change(id, epoch, notify) { it.copy(status = TransferStatus.COMPLETE, progressBytes = it.size, cacheReady = false, cachedBytes = 0, error = null, errorCode = null) }
+        runCatching { cache.delete(id) }
+    }
+    private suspend fun readChunk(input: InputStream, buffer: ByteArray): Int {
+        var position = 0
+        while (position < buffer.size) {
+            currentCoroutineContext().ensureActive()
+            val count = input.read(buffer, position, buffer.size - position)
+            if (count < 0) break
+            if (count > 0) position += count
+        }
+        return position
+    }
+    private suspend fun hash(input: InputStream, count: Long): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digestInput(input, digest, count)
+        return digest.digest().hex()
+    }
+    private suspend fun digestInput(input: InputStream, digest: MessageDigest, count: Long) {
+        val buffer = ByteArray(64 * 1024)
+        var read = 0L
+        try {
+            while (read < count) {
+                currentCoroutineContext().ensureActive()
+                val length = input.read(buffer, 0, minOf(buffer.size.toLong(), count - read).toInt())
+                if (length < 0) throw TransferFailure("LOCAL_INTEGRITY", "The private file copy is incomplete. Choose the file again.")
+                if (length > 0) { digest.update(buffer, 0, length); read += length }
+            }
+        } finally { buffer.fill(0) }
+    }
+}
