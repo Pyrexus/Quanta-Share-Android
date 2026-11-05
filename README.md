@@ -1,84 +1,71 @@
+<div align="center">
+
 # Quanta Share for Android
 
-**Big files. Small effort.** Send a file, get a link, and share it with anyone. No account or login needed.
+**Big files. Small effort.**
 
-[**Download the Android app**](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest) · [Open the web version](https://tgstore.100coldice.workers.dev) · [Latest app builds](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml)
+Native, account-free file sharing. Pick a file, get a link, send it.
 
-[![Android verification](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml/badge.svg)](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml)
+[![Release](https://img.shields.io/github/v/release/Pyrexus/Quanta-Share-Android?style=flat-square&color=176b48)](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-176b48?style=flat-square&logo=android&logoColor=white)](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest)
+[![Build](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml)
+[![License](https://img.shields.io/badge/License-MIT-171717?style=flat-square)](LICENSE)
 
-## Get started
+**[Download APK](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest/download/Quanta-Share.apk)** · [Release notes](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest) · [Web app](https://tgstore.100coldice.workers.dev)
 
-You need a phone or tablet running **Android 8.0 or newer**.
+</div>
 
-1. Open **Download the Android app** above and download the file ending in **`.apk`**. This is the Android app installer.
-2. Open the downloaded file. If Android asks, allow your browser or file app to install it.
-3. Open **Quanta Share**. You can start sharing immediately.
+## Features
 
-Choose the release APK for everyday use. Files labelled **debug** are development builds. The app is distributed through this repository; a Play Store listing is not part of this release.
+- **Instant sharing** — upload without signing up; send files directly from Android's Share menu.
+- **Any file format** — photos, videos, documents, archives, and everything in between.
+- **Resumable transfers** — real progress, pause, resume, retry, and cancellation recovery.
+- **Verified downloads** — SHA-256 checks before files are saved to your chosen folder.
+- **Your link library** — search, favorites, saved links, and QR sharing.
+- **Material 3** — Sora + Inter, smooth motion, clear light mode, and true OLED black.
+- **Privacy controls** — encrypted local history and temporary copies, optional biometric/device lock, and screenshot protection.
+- **Thoughtful defaults** — reduced motion and unmetered-network options; no ads or analytics SDKs.
 
-## Send a file
+## Screenshots
 
-1. Tap **Choose files** and select what you want to send.
-2. Watch the upload in **Transfers**. You can pause it and continue later.
-3. When the link is ready, tap **Share link** or copy it into a message. You can also show a QR code.
+<p align="center">
+  <img src="docs/screenshots/home-light.png" width="300" alt="Quanta Share home in light mode" />
+  &nbsp;
+  <img src="docs/screenshots/home-oled.png" width="300" alt="Quanta Share home in OLED black mode" />
+</p>
 
-Already viewing a file in another app? Open Android's **Share** menu, choose **Quanta Share**, and confirm the files you want to upload. You can select several files; each completed file gets its own link.
+## Install & start sharing
 
-## Receive a file
+1. **[Download Quanta-Share.apk](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest/download/Quanta-Share.apk)** and open it. Allow installation from your browser or file manager if Android asks. Requires **Android 8.0 or later**.
+2. Tap **Choose files**, select your files, and send the finished link.
 
-Open a Quanta Share link, or paste it into the app using **Have a Quanta link?** on the home screen. Check the file details, choose **Save file**, and select where you want it saved. The app checks the completed download before saving it.
+To receive a file, open or paste a Quanta Share link, tap **Save file**, and choose its destination.
 
-People receiving your link can use the website even if they do not have the Android app.
+## Tech stack
 
-## Small details that make sharing easier
-
-- **No account needed:** no sign-up, profile, or password to manage.
-- **Any file format:** photos, videos, documents, archives, and other file types are welcome.
-- **No app-set file size limit:** large files are uploaded in smaller pieces, with progress and resume controls.
-- **Your own library:** find saved links, search your history, and favorite files you use often.
-- **Light or OLED black:** choose your preferred appearance, or follow your phone's theme.
-- **Optional app lock:** protect your local library with your phone's biometrics or screen lock.
-- **More control:** hide screenshots and Recents, reduce motion, or wait for an unmetered connection such as Wi-Fi.
-
-## A few clear answers
-
-**How long do links last?**
-
-Completed public links have no scheduled expiry. Hosting still depends on service availability, capacity, and content rules. Keep your own copy of important files.
-
-**Who can download my file?**
-
-Anyone with its link or QR code. There is no public file directory, but a link is access, so share it thoughtfully.
-
-**Why does the app need free space on my phone?**
-
-It keeps a private temporary copy while preparing an upload or checking a download. Completed transfer copies are cleared. Files you save to a folder stay there until you remove them.
-
-**Does removing an entry delete the hosted file?**
-
-No. Removing an entry or clearing history affects this device's library. It does not revoke a published link or delete files from a folder you chose.
-
-**What permissions does it use?**
-
-Android's file picker gives access to files you choose. Transfer notifications keep you informed. Biometrics are optional for app lock. The app does not ask for your contacts, camera, microphone, or location, and includes no advertising or analytics SDKs.
-
-**How is my data protected?**
-
-Files travel over an encrypted HTTPS connection. Local history and private transfer copies are encrypted on the device, and downloads are checked before saving. Hosting encryption is managed by Quanta Share's servers. Read **Privacy & content policy** inside the app for the details.
-
-**Where can I get help or report a file?**
-
-Open **Settings → Support & report misuse**, or use **Report this file** in file details. The app opens the service's published contact; when no email is configured, it opens the website. For an app problem, use this repository's [Issues page](https://github.com/Pyrexus/Quanta-Share-Android/issues). Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
-
-## For developers
-
-This is a native Kotlin app using Jetpack Compose and Material 3, connected to Quanta Share's public API. Builds and tests run automatically on every push. Successful runs attach downloadable APKs; trusted pushes to `main` also produce signed release builds. Development is recorded in focused commits.
-
-| Guide | What it explains |
+| Area | Technology |
 | --- | --- |
-| [Build and signing](docs/BUILD.md) | Open the project, build an APK, configure Actions, and keep the release key safe |
-| [API guide](docs/API.md) | Uploads, downloads, resume, and file verification |
-| [Security](SECURITY.md) | Protection measures, practical boundaries, and private reporting |
-| [Third-party notices](docs/THIRD_PARTY_NOTICES.md) | Dependency and font licenses |
+| Language & UI | Kotlin · Jetpack Compose · Material 3 |
+| Networking | OkHttp · Quanta Share HTTPS API |
+| Background transfers | Android user-initiated jobs · WorkManager |
+| Local protection | Android Keystore · AES-256-GCM |
+| File integrity | SHA-256 · verified, bounded download ranges |
+| Build & CI | Gradle · GitHub Actions · JVM + Android emulator tests |
 
-Made by **Pyrexus**. Original application code: [MIT license](LICENSE). Sora and Inter fonts: SIL Open Font License.
+## Privacy & hosting
+
+Published links have **no scheduled expiry**. Anyone with a link or QR code can download its file. Device storage, service capacity, availability, and content rules apply. Removing local history does not delete hosted files; keep your own copies of important data.
+
+## Development & support
+
+Every push builds an APK and runs automated checks. Trusted pushes to `main` also build signed release APKs and app bundles. Use **GitHub Releases** for the installable app; development artifacts are retained for 30 days.
+
+[Build & signing](docs/BUILD.md) · [API guide](docs/API.md) · [Security](SECURITY.md) · [Licenses](docs/THIRD_PARTY_NOTICES.md)
+
+For help, use **Settings → Support & report misuse** or [GitHub Issues](https://github.com/Pyrexus/Quanta-Share-Android/issues). Report security issues privately as described in [SECURITY.md](SECURITY.md).
+
+<div align="center">
+
+Made by **Pyrexus** · Open source under the **[MIT License](LICENSE)**
+
+</div>
