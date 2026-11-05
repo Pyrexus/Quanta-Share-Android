@@ -231,9 +231,12 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null) {
             .header("If-Range", metadata.etag).header("Accept-Encoding", "identity").build()
         return execute(request) { response ->
             val length = end - start + 1
+            // Streaming HTTP responses may omit Content-Length. Content-Range plus the
+            // bounded read below still verifies the exact number of delivered bytes.
+            val declaredLength = response.header("Content-Length")
             if (response.code != 206 || response.header("ETag") != metadata.etag ||
                 response.header("Content-Range") != "bytes $start-$end/${metadata.size}" ||
-                response.header("Content-Length")?.toLongOrNull() != length ||
+                declaredLength != null && declaredLength.toLongOrNull() != length ||
                 response.header("Content-Encoding")?.let { it != "identity" } == true) throw ProtocolException("The downloaded file changed. Restart the download.")
             val bytes = ByteArray(length.toInt())
             try {

@@ -74,6 +74,22 @@ class QuantaApiTest {
         reply("{\"file\":{\"id\":\"$id\",\"name\":\"file\",\"size\":3,\"mime\":\"text/plain\"},\"share\":{\"token\":\"$token\",\"url\":\"https://evil.test/s/$token\",\"download_url\":\"https://evil.test/file\"}}")
         assertTrue(runCatching { api.complete(id, token) }.exceptionOrNull() is ProtocolException)
     }
+    @Test fun acceptsChunkedRangesAndRejectsMissingOrExcessBytes() = runBlocking {
+        // MockWebServer's HTTP/2 handler sends literal HTTP/1 chunk framing as data.
+        server.protocols = listOf(okhttp3.Protocol.HTTP_1_1)
+        val metadata = DownloadMetadata(20, etag, hash)
+        fun chunked(bytes: ByteArray) = MockResponse().setResponseCode(206)
+            .setHeader("ETag", etag).setHeader("Content-Range", "bytes 4-7/20")
+            .setChunkedBody(Buffer().write(bytes), 2)
+        val bytes = byteArrayOf(3, 7, 9, 11)
+        server.enqueue(chunked(bytes))
+        assertArrayEquals(bytes, api.range(token, metadata, 4, 7))
+        assertEquals("identity", server.takeRequest().getHeader("Accept-Encoding"))
+        for (invalid in listOf(bytes.copyOf(3), bytes + 13.toByte())) {
+            server.enqueue(chunked(invalid))
+            assertTrue(runCatching { api.range(token, metadata, 4, 7) }.exceptionOrNull() is IOException)
+        }
+    }
     @Test fun acceptsOnlyExactRangesAndStrongUnchangedFileIdentity() = runBlocking {
         server.enqueue(head(20))
         val metadata = api.head(token); assertEquals(hash, metadata.sha256)
