@@ -1,0 +1,58 @@
+package app.quantashare.android
+
+import android.content.Intent
+import android.os.Build
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.core.content.FileProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.quantashare.android.data.AppTheme
+import app.quantashare.android.data.TransferKind
+import app.quantashare.android.data.TransferStatus
+import app.quantashare.android.transfer.hex
+import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Opt-in only: real anonymous HTTPS/API/UIDT/Keystore/provider transfer using synthetic bytes. */
+@RunWith(AndroidJUnit4::class)
+class LiveTransferTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @Test fun realNativeUploadAndVerifiedRangeDownload() {
+        assumeTrue("Pass -e liveApi true to enable the production smoke test.", InstrumentationRegistry.getArguments().getString("liveApi") == "true")
+        val context = compose.activity
+        val graph = (context.application as QuantaApplication).graph
+        runBlocking { graph.repository.awaitLoaded(); graph.repository.reset(); graph.repository.preferences { it.copy(theme = AppTheme.LIGHT, protectScreens = false, reduceMotion = true) } }
+        val root = File(context.filesDir, "qa").apply { mkdirs() }
+        val source = File(root, "quanta-android-validation.bin")
+        val bytes = ByteArray(8 * 1024 * 1024 + 4099) { ((it * 31 + 17) % 251).toByte() }
+        source.writeBytes(bytes)
+        val sha = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
+        val sourceUri = FileProvider.getUriForFile(context, "${context.packageName}.qa.files", source)
+        compose.runOnUiThread { context.startActivity(Intent(context, MainActivity::class.java).setAction(Intent.ACTION_SEND).setType("application/octet-stream")
+            .putExtra(Intent.EXTRA_STREAM, sourceUri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)) }
+        compose.waitUntil(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("incoming.confirm")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("incoming.confirm").performClick()
+        compose.waitUntil(240_000) { graph.repository.state.value.records.any { it.kind == TransferKind.UPLOAD && it.status in setOf(TransferStatus.COMPLETE, TransferStatus.FAILED, TransferStatus.PAUSED) } }
+        val uploaded = graph.repository.state.value.records.first { it.kind == TransferKind.UPLOAD }
+        check(uploaded.status == TransferStatus.COMPLETE) { "Native upload failed: ${uploaded.errorCode}: ${uploaded.error}" }
+        check(uploaded.sha256 == sha && uploaded.uploadToken == null && !graph.cache.exists(uploaded.id))
+        val token = checkNotNull(uploaded.shareToken)
+        val file = runBlocking { graph.api.share(token) }
+        val target = File(root, "quanta-android-verified-download.bin").apply { createNewFile() }
+        val destination = FileProvider.getUriForFile(context, "${context.packageName}.qa.files", target)
+        runBlocking { graph.transfers.download(token, file, destination.toString()) }
+        compose.waitUntil(180_000) { graph.repository.state.value.records.any { it.kind == TransferKind.DOWNLOAD && it.status in setOf(TransferStatus.COMPLETE, TransferStatus.FAILED, TransferStatus.PAUSED) } }
+        val downloaded = graph.repository.state.value.records.first { it.kind == TransferKind.DOWNLOAD }
+        check(downloaded.status == TransferStatus.COMPLETE) { "Native download failed: ${downloaded.errorCode}: ${downloaded.error}" }
+        check(target.length() == bytes.size.toLong() && MessageDigest.getInstance("SHA-256").digest(target.readBytes()).hex() == sha)
+        check(!graph.cache.exists(downloaded.id))
+        File(root, "live-result.json").writeText("""{"status":"passed","sdk":${Build.VERSION.SDK_INT},"bytes":${bytes.size},"sha256":"$sha","upload_parts":${uploaded.nextPart},"bounded_download":true,"private_cache_cleared":true,"scope":"Real synthetic anonymous upload and download from Android; no admin credentials."}""")
+    }
+}
