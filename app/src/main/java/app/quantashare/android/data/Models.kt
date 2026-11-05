@@ -1,6 +1,8 @@
 package app.quantashare.android.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 
 @Serializable enum class TransferKind { UPLOAD, DOWNLOAD }
 @Serializable enum class TransferStatus {
@@ -18,6 +20,7 @@ import kotlinx.serialization.Serializable
     val reduceMotion: Boolean = false,
     val appLock: Boolean = false,
 )
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable data class TransferRecord(
     val id: String,
     val jobId: Int = 0,
@@ -25,7 +28,7 @@ import kotlinx.serialization.Serializable
     val name: String,
     val mime: String = "application/octet-stream",
     val size: Long = -1,
-    val createdAt: Long = System.currentTimeMillis(),
+    @EncodeDefault val createdAt: Long = System.currentTimeMillis(),
     val status: TransferStatus = TransferStatus.QUEUED,
     val epoch: Long = 0,
     val sourceUri: String? = null,

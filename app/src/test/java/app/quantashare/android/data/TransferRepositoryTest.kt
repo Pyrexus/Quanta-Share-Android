@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -56,6 +58,24 @@ class TransferRepositoryTest {
             assertTrue(runCatching { repository.add(listOf(TransferRecord(UUID.randomUUID().toString(), kind = TransferKind.UPLOAD, name = "a"))) }.isFailure)
             assertEquals("broken", File(root, "history.vault").readText())
             repository.reset(); assertNull(repository.error.value)
+        } finally { scope.cancel() }
+    }
+    @Test fun fullHistoryReopensWithEncryptionOverheadAndRejectsAdditionalEntries() = runBlocking {
+        val root = Files.createTempDirectory("quanta-full-history").toFile(); val cipher = cipher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val limit = 32 * 1024 * 1024
+            val initial = TransferRecord(UUID.randomUUID().toString(), kind = TransferKind.UPLOAD, name = "", createdAt = 0)
+            val overhead = Json.encodeToString(AppState(records = listOf(initial))).toByteArray(Charsets.UTF_8).size
+            val record = initial.copy(name = "x".repeat(limit - overhead))
+            val repository = TransferRepository(root, cipher, scope)
+            repository.add(listOf(record))
+            assertEquals(limit.toLong() + VaultCipher.SEALED_OVERHEAD_BYTES, File(root, "history.vault").length())
+            val restored = TransferRepository(root, cipher, scope); restored.awaitLoaded()
+            assertNull(restored.error.value)
+            assertEquals(record.name.length, restored.record(record.id)?.name?.length)
+            assertTrue(runCatching { restored.add(listOf(initial.copy(id = UUID.randomUUID().toString(), name = "another"))) }.isFailure)
+            assertEquals(1, restored.state.value.records.size)
         } finally { scope.cancel() }
     }
 }

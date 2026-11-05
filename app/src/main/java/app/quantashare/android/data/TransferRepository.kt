@@ -19,6 +19,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 class TransferRepository(private val root: File, private val cipher: VaultCipher, scope: CoroutineScope) {
+    private companion object { const val MAX_HISTORY_BYTES = 32 * 1024 * 1024 }
     private val mutex = Mutex()
     private val initialized = CompletableDeferred<Unit>()
     private val json = Json { ignoreUnknownKeys = true }
@@ -35,7 +36,7 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
             try {
                 root.mkdirs()
                 if (path.exists()) {
-                    require(path.length() <= 32 * 1024 * 1024)
+                    require(path.length() <= MAX_HISTORY_BYTES.toLong() + VaultCipher.SEALED_OVERHEAD_BYTES)
                     val plain = cipher.decrypt(path.readBytes(), "quanta:history:v1")
                     try {
                         val loaded = json.decodeFromString<AppState>(plain.toString(Charsets.UTF_8))
@@ -53,7 +54,7 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
     private fun save(value: AppState) {
         check(loadError.value == null) { "Local history needs to be reset" }
         val plain = json.encodeToString(value).toByteArray(Charsets.UTF_8)
-        require(plain.size <= 32 * 1024 * 1024) { "Local history is full. Remove older entries to continue." }
+        require(plain.size <= MAX_HISTORY_BYTES) { "Local history is full. Remove older entries to continue." }
         val sealed = try { cipher.encrypt(plain, "quanta:history:v1") } finally { plain.fill(0) }
         val temp = File(root, "history.vault.tmp")
         FileOutputStream(temp).use { it.write(sealed); it.fd.sync() }
