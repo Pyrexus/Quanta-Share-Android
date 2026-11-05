@@ -1,0 +1,17 @@
+# Security
+
+Report vulnerabilities privately through GitHub Security Advisories for this repository. Do not include personal files, active share tokens, upload capabilities, signing passwords, or backend credentials in public issues.
+
+The Android app uses the existing public Quanta Share API. It contains no administrative password, application API key, storage login, or owner session. Upload capabilities belong to one upload; they are encrypted locally and discarded after successful publication or confirmed cancellation. Anyone with a published link can download its file.
+
+Connections require HTTPS and system-trusted certificates. Redirects are disabled, requests stay on the configured origin, and pasted links cannot choose arbitrary hosts, ports, credentials, or paths. API responses are bounded; raw backend error messages are not displayed. Downloads use exact bounded ranges, a strong unchanged ETag, and a full SHA-256 check before writing to the chosen destination.
+
+Android Keystore protects AES-256-GCM history and wrapped snapshot keys. The encryption provider generates Keystore nonces. Independently authenticated snapshot records bind the file identifier, record number, and length. Temporary copies are stored in app-private storage, excluded from backup, and cleared after successful transfer or confirmed cancellation. Metadata checkpoints are written atomically before publishing state. Epochs prevent stale jobs from changing a newer transfer.
+
+The app uses Android’s document picker rather than broad storage access. Incoming share intents require confirmation. Files are never automatically executed, embedded as active HTML, or decoded for previews. Device authentication can protect the interface; enabling app lock also protects screenshots and Recents. Overlay windows are hidden where Android supports this. Notifications exclude private links and hide filenames while app lock is enabled. Clipboard copies are explicitly marked sensitive.
+
+Job services require Android’s binding permission; notification controls use immutable explicit intents and a private receiver. Android 14+ uses user-initiated jobs, with a WorkManager foreground fallback on older devices. Separate job-ID ranges avoid scheduler collisions. Rate limits, takedowns, and content bans remain authoritative on the server.
+
+These controls reduce concrete risks. They do not guarantee that an app, operating system, provider, or network can never be breached or crash. This is server-managed storage encryption, not end-to-end encryption. A valid file hash proves integrity against the supplied hash, not that a file is harmless. Malware detection, content moderation, backups, availability, and capacity require service operations. Configure a monitored abuse contact on the service before broad distribution.
+
+Release keys are generated locally and excluded from Git. Keep the `.signing` directory in secure independent storage; app updates require the same signing identity. CI uses pinned actions, read-only repository permissions, and wrapper validation. Encrypted GitHub Actions secrets sign trusted pushes to `main`; pull requests and other branches do not receive the release key. Temporary signing files are deleted at the end of the build. Restrict who can edit workflows or push to `main`, since those collaborators can use repository Actions secrets. Production transfer tests are opt-in and use synthetic bytes only.
