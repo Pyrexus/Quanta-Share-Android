@@ -1,0 +1,41 @@
+package app.quantashare.android
+
+import android.app.Application
+import app.quantashare.android.data.TransferRepository
+import app.quantashare.android.network.QuantaApi
+import app.quantashare.android.network.UrlPolicy
+import app.quantashare.android.security.AndroidVaultKey
+import app.quantashare.android.security.EncryptedFileCache
+import app.quantashare.android.security.VaultCipher
+import app.quantashare.android.transfer.AndroidContentAccess
+import app.quantashare.android.transfer.TransferCoordinator
+import app.quantashare.android.transfer.TransferEngine
+import app.quantashare.android.transfer.TransferNotifications
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.util.Base64
+
+class QuantaApplication : Application() {
+    val graph: AppGraph by lazy { AppGraph(this) }
+    override fun onCreate() { super.onCreate(); graph.notifications.createChannel() }
+}
+
+class AppGraph(application: Application) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val key = AndroidVaultKey()
+    private val vault = VaultCipher { key.get() }
+    val repository = TransferRepository(application.noBackupFilesDir.resolve("vault"), vault, scope)
+    val cache = EncryptedFileCache(application.noBackupFilesDir.resolve("transfers"), vault)
+    val api = QuantaApi(UrlPolicy(BuildConfig.API_ORIGIN))
+    val content = AndroidContentAccess(application.contentResolver)
+    val engine = TransferEngine(repository, cache, api, content)
+    val notifications = TransferNotifications(application, repository)
+    val transfers = TransferCoordinator(application, repository, cache, engine, api, content, notifications, scope)
+    fun sealSavedState(value: String): String = Base64.getEncoder().encodeToString(vault.encrypt(value.toByteArray(Charsets.UTF_8), "quanta:pending-picker:v1"))
+    fun openSavedState(value: String): String {
+        require(value.length < 65536)
+        val plain = vault.decrypt(Base64.getDecoder().decode(value), "quanta:pending-picker:v1")
+        return try { plain.toString(Charsets.UTF_8) } finally { plain.fill(0) }
+    }
+}

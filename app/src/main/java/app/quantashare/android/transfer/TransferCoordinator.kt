@@ -1,0 +1,214 @@
+package app.quantashare.android.transfer
+
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.content.ComponentName
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.PersistableBundle
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
+import app.quantashare.android.data.SelectedFile
+import app.quantashare.android.data.TransferKind
+import app.quantashare.android.data.TransferRecord
+import app.quantashare.android.data.TransferRepository
+import app.quantashare.android.data.TransferStatus
+import app.quantashare.android.network.ApiException
+import app.quantashare.android.network.Completion
+import app.quantashare.android.network.QuantaApi
+import app.quantashare.android.network.SharedFile
+import app.quantashare.android.network.replaySafe
+import app.quantashare.android.security.EncryptedFileCache
+import app.quantashare.android.util.FileRules
+import java.security.SecureRandom
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+class TransferCoordinator(
+    private val context: Context,
+    private val repository: TransferRepository,
+    private val cache: EncryptedFileCache,
+    private val engine: TransferEngine,
+    private val api: QuantaApi,
+    private val content: ContentAccess,
+    private val notifications: TransferNotifications,
+    private val scope: CoroutineScope,
+) {
+    private val controls = Mutex()
+    private val random = SecureRandom()
+    private fun nextJobId(used: Set<Int>): Int {
+        var id: Int
+        do { id = random.nextInt(0x3ffffffe) + 1 } while (id in used)
+        return id
+    }
+    suspend fun upload(files: List<SelectedFile>): Int = withContext(Dispatchers.IO) {
+        require(files.isNotEmpty())
+        val rows = controls.withLock {
+            repository.awaitLoaded()
+            val used = repository.state.value.records.map { it.jobId }.toMutableSet()
+            files.map { file ->
+                require(Uri.parse(file.uri).scheme == "content")
+                val jobId = nextJobId(used).also { used.add(it) }
+                TransferRecord(UUID.randomUUID().toString(), jobId, TransferKind.UPLOAD, FileRules.name(file.name), FileRules.mime(file.mime), file.size, sourceUri = file.uri)
+            }.also { repository.add(it) }
+        }
+        rows.forEach { schedule(it) }; rows.size
+    }
+    suspend fun download(token: String, file: SharedFile, destination: String) = withContext(Dispatchers.IO) {
+        api.urls.token(token); require(Uri.parse(destination).scheme == "content")
+        val record = controls.withLock {
+            repository.awaitLoaded()
+            TransferRecord(UUID.randomUUID().toString(), nextJobId(repository.state.value.records.map { it.jobId }.toSet()), TransferKind.DOWNLOAD,
+                FileRules.name(file.name), FileRules.mime(file.mime), file.size, destinationUri = destination,
+                shareToken = token, shareUrl = api.urls.shareUrl(token)).also { repository.add(listOf(it)) }
+        }
+        schedule(record)
+    }
+    private suspend fun schedule(record: TransferRecord) {
+        val wifi = repository.state.value.preferences.wifiOnly
+        val success = withContext(Dispatchers.Main) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    val extras = PersistableBundle().apply { putString("id", record.id); putLong("epoch", record.epoch) }
+                    val job = JobInfo.Builder(record.jobId, ComponentName(context, TransferJobService::class.java))
+                        .setUserInitiated(true).setRequiredNetworkType(if (wifi) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+                        .setRequiresStorageNotLow(true).setExtras(extras)
+                        .setEstimatedNetworkBytes(if (record.kind == TransferKind.DOWNLOAD) record.size.coerceAtLeast(-1) else 0,
+                            if (record.kind == TransferKind.UPLOAD) record.size.coerceAtLeast(-1) else 0).build()
+                    context.getSystemService(JobScheduler::class.java).schedule(job) == JobScheduler.RESULT_SUCCESS
+                } else {
+                    val work = OneTimeWorkRequestBuilder<TransferWorker>()
+                        .setInputData(workDataOf("id" to record.id, "epoch" to record.epoch))
+                        .setConstraints(Constraints.Builder().setRequiredNetworkType(if (wifi) NetworkType.UNMETERED else NetworkType.CONNECTED).setRequiresStorageNotLow(true).build()).build()
+                    WorkManager.getInstance(context).enqueueUniqueWork("transfer:${record.id}", ExistingWorkPolicy.REPLACE, work)
+                    true
+                }
+            }.getOrDefault(false)
+        }
+        if (!success) repository.update(record.id, record.epoch) { it.copy(status = TransferStatus.PAUSED, error = "Android could not start this transfer. Keep the app open and tap Resume.", errorCode = "SCHEDULING_FAILED") }
+    }
+    private fun stop(record: TransferRecord) {
+        if (Build.VERSION.SDK_INT >= 34) context.getSystemService(JobScheduler::class.java).cancel(record.jobId)
+        else WorkManager.getInstance(context).cancelUniqueWork("transfer:${record.id}")
+        notifications.dismiss(record)
+    }
+    suspend fun pause(id: String, expectedEpoch: Long? = null) = withContext(Dispatchers.IO) {
+        controls.withLock {
+            repository.awaitLoaded()
+            val old = repository.record(id) ?: return@withLock
+            if (!old.status.pending || old.status == TransferStatus.CANCELLING || expectedEpoch != null && old.epoch != expectedEpoch) return@withLock
+            repository.update(id, old.epoch) { it.copy(status = TransferStatus.PAUSED, epoch = it.epoch + 1, error = null) }
+            stop(old)
+        }
+    }
+    suspend fun resume(id: String) = withContext(Dispatchers.IO) {
+        val row = controls.withLock {
+            repository.awaitLoaded()
+            val old = repository.record(id) ?: return@withLock null
+            if (!old.canResume) return@withLock null
+            stop(old)
+            repository.update(id, old.epoch) { it.copy(status = TransferStatus.QUEUED, epoch = it.epoch + 1, error = null, errorCode = null) }
+        }
+        if (row != null) schedule(row)
+    }
+    suspend fun saveElsewhere(id: String, destination: String) = withContext(Dispatchers.IO) {
+        require(Uri.parse(destination).scheme == "content")
+        val row = controls.withLock {
+            repository.awaitLoaded()
+            val old = repository.record(id) ?: return@withLock null
+            require(old.kind == TransferKind.DOWNLOAD && !old.status.pending && old.status != TransferStatus.COMPLETE)
+            stop(old)
+            repository.update(id, old.epoch) { it.copy(destinationUri = destination, status = TransferStatus.QUEUED, epoch = it.epoch + 1, error = null, errorCode = null) }
+        }
+        if (row != null) schedule(row)
+    }
+    suspend fun cancel(id: String) = withContext(Dispatchers.IO) {
+        val item = controls.withLock {
+            repository.awaitLoaded()
+            val old = repository.record(id) ?: return@withLock null
+            if (old.status in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED)) return@withLock null
+            val row = repository.update(id, old.epoch) { it.copy(status = TransferStatus.CANCELLING, epoch = it.epoch + 1, error = null) }
+            stop(old); row
+        } ?: return@withContext
+        engine.locked(id) {
+            try {
+                if (item.uploadId != null && item.uploadToken != null) {
+                    api.abort(item.uploadId, item.uploadToken)
+                    val state = api.uploadState(item.uploadId, item.uploadToken)
+                    if (state.state == "completed") {
+                        val completed = api.complete(item.uploadId, item.uploadToken)
+                        if (completed !is Completion.Published || completed.value.file.size != item.size) throw TransferFailure("CANCEL_UNCONFIRMED", "This upload has already finished. Resume to retrieve its share link.")
+                        val metadata = api.head(completed.value.share.token)
+                        if (metadata.sha256 != item.sha256) throw TransferFailure("HASH_MISMATCH", "This file could not be verified. Contact support.")
+                        repository.update(id, item.epoch) { it.copy(status = TransferStatus.COMPLETE, shareToken = completed.value.share.token, shareUrl = completed.value.share.url,
+                            uploadId = null, uploadToken = null, cacheReady = false, cachedBytes = 0, progressBytes = it.size, error = "This upload finished before cancellation.") }
+                        cache.delete(id); return@locked
+                    }
+                    if (state.state != "aborted") throw TransferFailure("CANCEL_UNCONFIRMED", "Cancellation could not be confirmed. Try cancelling again.")
+                }
+                finishCancellation(item)
+            } catch (error: Exception) {
+                if (error is ApiException && error.status in setOf(401, 404, 410)) finishCancellation(item)
+                else repository.update(id, item.epoch) { it.copy(status = TransferStatus.PAUSED,
+                    error = if (error is ApiException && error.code == "UPLOAD_BUSY") "Verification is already running. Resume to retrieve the link, or cancel again later."
+                        else "Cancellation could not be confirmed. Your progress is retained; try cancelling again.", errorCode = "CANCEL_UNCONFIRMED") }
+            }
+        }
+    }
+    private suspend fun finishCancellation(item: TransferRecord) {
+        val deleted = if (item.kind == TransferKind.DOWNLOAD && item.destinationUri != null) content.deleteDestination(item.destinationUri) else true
+        repository.update(item.id, item.epoch) { it.copy(status = TransferStatus.CANCELLED, uploadId = null, uploadToken = null, sourceUri = null,
+            cacheReady = false, cachedBytes = 0, error = if (!deleted) "A partial file may remain in the folder you selected." else null) }
+        item.sourceUri?.let(content::releaseSource); cache.delete(item.id)
+    }
+    suspend fun remove(id: String) = withContext(Dispatchers.IO) {
+        controls.withLock {
+            repository.awaitLoaded()
+            val item = repository.record(id) ?: return@withLock
+            // Failed uploads retain a capability: cancel first so the server can clean up.
+            require(!item.status.pending && (item.kind == TransferKind.DOWNLOAD || item.status in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED)))
+            repository.remove(id); notifications.dismiss(item); cache.delete(id); item.sourceUri?.let(content::releaseSource)
+        }
+    }
+    suspend fun wifiOnly(value: Boolean) = withContext(Dispatchers.IO) {
+        repository.preferences { it.copy(wifiOnly = value) }
+        val pending = repository.state.value.records.filter { it.status.pending && it.status != TransferStatus.CANCELLING }
+        pending.forEach { pause(it.id); resume(it.id) }
+    }
+    suspend fun resetLocal() = withContext(Dispatchers.IO) {
+        controls.withLock {
+            repository.awaitLoaded(); require(repository.state.value.records.none { it.status.pending })
+            // Retained unfinished uploads must be cancelled rather than silently losing their capabilities.
+            require(repository.error.value != null || repository.state.value.records.none { it.kind == TransferKind.UPLOAD && it.status !in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED) })
+            repository.state.value.records.forEach { stop(it); runCatching { cache.delete(it.id) } }
+            repository.reset()
+        }
+    }
+    suspend fun recoverQueued() = withContext(Dispatchers.IO) {
+        repository.awaitLoaded()
+        val queued = repository.state.value.records.filter { it.status == TransferStatus.QUEUED }
+        if (Build.VERSION.SDK_INT >= 34) {
+            val pending = context.getSystemService(JobScheduler::class.java).allPendingJobs.map { it.id }.toSet()
+            queued.filter { it.jobId !in pending }.forEach { repository.update(it.id, it.epoch) { row -> row.copy(status = TransferStatus.PAUSED, error = "Transfer interrupted. Tap Resume to continue.") } }
+        } else {
+            queued.forEach { item ->
+                val live = WorkManager.getInstance(context).getWorkInfosForUniqueWork("transfer:${item.id}").get().any { !it.state.isFinished }
+                if (!live) repository.update(item.id, item.epoch) { it.copy(status = TransferStatus.PAUSED, error = "Transfer interrupted. Tap Resume to continue.") }
+            }
+        }
+        repository.state.value.records.filter { it.status in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED) }.forEach { runCatching { cache.delete(it.id) } }
+    }
+}
+
+val TransferRecord.canResume: Boolean get() = status in setOf(TransferStatus.PAUSED, TransferStatus.FAILED) &&
+    errorCode !in setOf("LOCAL_INTEGRITY", "HASH_MISMATCH", "FILE_CHANGED", "CONTENT_BLOCKED")
