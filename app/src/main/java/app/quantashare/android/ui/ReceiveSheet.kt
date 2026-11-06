@@ -20,7 +20,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
@@ -29,7 +33,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.SelectedFile
+import app.quantashare.android.data.Preferences
+import app.quantashare.android.network.SharedFile
+import app.quantashare.android.network.SharedCollection
 import app.quantashare.android.util.FileRules
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun ReceiveSheet(state: ReceiveState, actions: AppActions) {
@@ -42,11 +50,12 @@ import app.quantashare.android.util.FileRules
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false), singleLine = true, shape = RoundedCornerShape(18.dp),
                 trailingIcon = { IconButtonPaste(actions.pasteLink) }, isError = state.error != null)
             state.error?.let { NoticeCard(it, error = true) }
-            if (state.file == null) Button(actions.inspectLink, Modifier.fillMaxWidth().height(54.dp).testTag("receive.inspect"), enabled = state.input.isNotBlank() && !state.loading) {
+            if (state.file == null && state.collection == null) Button(actions.inspectLink, Modifier.fillMaxWidth().height(54.dp).testTag("receive.inspect"), enabled = state.input.isNotBlank() && !state.loading) {
                 if (state.loading) { CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp); Spacer(Modifier.size(10.dp)) }
                 Text(if (state.loading) "Checking link…" else "Open link")
             }
             state.file?.let { file ->
+                file.sender_name?.let { Text("Shared by $it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     FileBadge(file.name, file.mime)
                     Column(Modifier.weight(1f)) {
@@ -54,12 +63,14 @@ import app.quantashare.android.util.FileRules
                         Text("${FileRules.size(file.size)} · ${FileRules.kind(file.name, file.mime)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                MediaPreview(file.name, file.mime, file.size, state.token)
                 Button({ state.token?.let { actions.download(it, file) } }, Modifier.fillMaxWidth().height(54.dp).testTag("receive.download"), enabled = !state.loading) {
                     Icon(QuantaIcons.Download, null, Modifier.size(19.dp)); Spacer(Modifier.size(10.dp)); Text("Save file")
                 }
                 Text("You choose the folder. We check the full file before saving it. Only open files from people you trust.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton({ actions.report(state.token) }) { Text("Report this file") }
             }
+            state.collection?.let { CollectionViewer(it, actions) }
         }
     }
 }
@@ -67,21 +78,62 @@ import app.quantashare.android.util.FileRules
     androidx.compose.material3.IconButton(paste) { Icon(QuantaIcons.Copy, "Paste a link from clipboard") }
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun IncomingFilesSheet(files: List<SelectedFile>, confirm: () -> Unit, dismiss: () -> Unit) {
+@Composable fun IncomingFilesSheet(files: List<SelectedFile>, confirm: () -> Unit, dismiss: () -> Unit, preferences: Preferences = Preferences(), actions: AppActions = AppActions()) {
     ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
             Eyebrow("FROM ANOTHER APP, WITH YOUR SAY-SO", QuantaIcons.Upload)
             Text("Ready to share?", style = MaterialTheme.typography.headlineMedium)
-            Text("${files.size} file${if (files.size == 1) "" else "s"} selected. Each gets a private share link.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            files.take(8).forEach { file ->
+            Text("${files.size} file${if (files.size == 1) "" else "s"} selected. ${if (files.size > 1 && preferences.batchUpload) "One link, one beautiful collection." else "A private link for each file."}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val pager = rememberPagerState(pageCount = { files.size })
+            HorizontalPager(pager, Modifier.fillMaxWidth().height(200.dp), pageSpacing = 14.dp) { index ->
+                val file = files[index]
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MediaPreview(file.name, file.mime, file.size, sourceUri = file.uri, thumbnail = true)
+                    Text(file.name, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                }
+            }
+            if (files.size > 1) Text("${pager.currentPage + 1} / ${files.size} · Swipe to see your files", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            files.take(3).forEach { file ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     FileBadge(file.name, file.mime)
                     Column(Modifier.weight(1f)) { Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 2); Text(FileRules.size(file.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
             }
-            if (files.size > 8) Text("And ${files.size - 8} more", style = MaterialTheme.typography.bodySmall)
+            if (files.size > 3) Text("And ${files.size - 3} more", style = MaterialTheme.typography.bodySmall)
+            if (files.size > 1) UploadOption("Batch upload", "One link with a swipeable gallery", preferences.batchUpload) { value -> actions.preferences { it.copy(batchUpload = value) } }
+            UploadOption("Short link", "A compact link, ready to share", preferences.shortUrls) { value -> actions.preferences { it.copy(shortUrls = value) } }
+            UploadOption("Save to Quanta Cloud", "Keep these files in your personal cloud", preferences.saveToCloud) { value -> actions.preferences { it.copy(saveToCloud = value) } }
+            UploadOption(if (preferences.displayName.isNotBlank()) "Share as ${preferences.displayName}" else "Share with your name", if (preferences.displayName.isBlank()) "Set your name in Profile first" else "Turn off to share anonymously", preferences.shareWithName, preferences.displayName.isNotBlank()) { value -> actions.preferences { it.copy(shareWithName = value) } }
             Button(confirm, Modifier.fillMaxWidth().height(54.dp).testTag("incoming.confirm")) { Text("Share ${if (files.size == 1) "file" else "files"}") }
             TextButton(dismiss, Modifier.fillMaxWidth()) { Text("Not now") }
+        }
+    }
+}
+@Composable private fun UploadOption(title: String, detail: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.titleSmall); Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Switch(checked, change, enabled = enabled)
+    }
+}
+@Composable fun CollectionViewer(collection: SharedCollection, actions: AppActions) {
+    val pager = rememberPagerState(pageCount = { collection.files.size })
+    val scope = rememberCoroutineScope()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(collection.name, style = MaterialTheme.typography.headlineSmall)
+        collection.sender_name?.let { Text("Shared by $it", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+        HorizontalPager(pager, Modifier.fillMaxWidth().height(530.dp), pageSpacing = 16.dp) { index ->
+            val file = collection.files[index]
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(file.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                MediaPreview(file.name, file.mime, file.size, file.share.token)
+                Text(FileRules.size(file.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button({ actions.download(file.share.token, SharedFile(file.name, file.size, file.mime, file.created_at, file.share.download_url, collection.sender_name, file.share.preview_url)) }, Modifier.fillMaxWidth()) { Text("Download this file") }
+            }
+        }
+        if (collection.files.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }, enabled = pager.currentPage > 0) { Text("Previous") }
+            Text("${pager.currentPage + 1} / ${collection.files.size}", style = MaterialTheme.typography.labelLarge)
+            TextButton({ scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }, enabled = pager.currentPage + 1 < collection.files.size) { Text("Next") }
         }
     }
 }

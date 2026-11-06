@@ -53,15 +53,19 @@ class TransferCoordinator(
         do { id = random.nextInt(0x3ffffffe) + 1 } while (id in used)
         return id
     }
-    suspend fun upload(files: List<SelectedFile>): Int = withContext(Dispatchers.IO) {
+    suspend fun upload(files: List<SelectedFile>, folderId: String? = null): Int = withContext(Dispatchers.IO) {
         require(files.isNotEmpty())
         val rows = controls.withLock {
             repository.awaitLoaded()
             val used = repository.state.value.records.map { it.jobId }.toMutableSet()
+            val preferences = repository.state.value.preferences
+            val batchId = if (files.size > 1 && preferences.batchUpload) UUID.randomUUID().toString() else null
+            val sender = repository.state.value.cloudIdentity?.name?.takeIf { preferences.shareWithName && it.isNotBlank() }
             files.map { file ->
                 require(Uri.parse(file.uri).scheme == "content")
                 val jobId = nextJobId(used).also { used.add(it) }
-                TransferRecord(UUID.randomUUID().toString(), jobId, TransferKind.UPLOAD, FileRules.name(file.name), FileRules.mime(file.mime), file.size, sourceUri = file.uri)
+                TransferRecord(UUID.randomUUID().toString(), jobId, TransferKind.UPLOAD, FileRules.name(file.name), FileRules.mime(file.mime), file.size, sourceUri = file.uri,
+                    batchId = batchId, senderName = sender, saveToCloud = preferences.saveToCloud, cloudFolderId = folderId)
             }.also { repository.add(it) }
         }
         rows.forEach { schedule(it) }; rows.size
@@ -153,8 +157,11 @@ class TransferCoordinator(
                         val metadata = api.head(completed.value.share.token)
                         if (metadata.sha256 != item.sha256) throw TransferFailure("HASH_MISMATCH", "This file could not be verified. Contact support.")
                         repository.update(id, item.epoch) { it.copy(status = TransferStatus.COMPLETE, shareToken = completed.value.share.token, shareUrl = completed.value.share.url,
-                            uploadId = null, uploadToken = null, cacheReady = false, cachedBytes = 0, progressBytes = it.size, error = "This upload finished before cancellation.") }
-                        cache.delete(id); return@locked
+                            shortUrl = completed.value.share.short_url, fileId = completed.value.file.id,
+                            uploadId = if (repository.state.value.cloudIdentity == null && it.batchId == null) null else it.uploadId,
+                            uploadToken = if (repository.state.value.cloudIdentity == null && it.batchId == null) null else it.uploadToken,
+                            cacheReady = false, cachedBytes = 0, progressBytes = it.size, error = "This upload finished before cancellation.") }
+                        cache.delete(id); CloudPublishing.sync(repository, api); return@locked
                     }
                     if (state.state != "aborted") throw TransferFailure("CANCEL_UNCONFIRMED", "Cancellation could not be confirmed. Try cancelling again.")
                 }

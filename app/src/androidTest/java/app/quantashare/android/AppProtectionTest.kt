@@ -39,13 +39,13 @@ class AppProtectionTest {
         }
         compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("home.choose")).fetchSemanticsNodes().isNotEmpty() }
     }
-    @Test fun appLockProtectsScreensAndCannotBeBypassedByAnExternalIntentOrRecreation() {
+    @Test fun appLockCannotBeBypassedAndScreenshotsRemainAvailable() {
         val graph = (compose.activity.application as QuantaApplication).graph
         val launchIntent = compose.activity.intent
         runBlocking { graph.repository.preferences { it.copy(appLock = true) } }
         compose.onNodeWithTag("lock.unlock").assertIsDisplayed()
         compose.runOnUiThread {
-            assertTrue(compose.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            assertEquals(0, compose.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
             compose.activity.startActivity(Intent(compose.activity, MainActivity::class.java).setAction(Intent.ACTION_VIEW)
                 .setData(Uri.parse("https://evil.example/s/" + "a".repeat(43)))
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
@@ -59,7 +59,7 @@ class AppProtectionTest {
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         compose.activityRule.scenario.recreate()
         compose.onNodeWithTag("lock.unlock").assertIsDisplayed()
-        compose.runOnUiThread { assertTrue(compose.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) }
+        compose.runOnUiThread { assertEquals(0, compose.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) }
         assertEquals(0, graph.repository.state.value.records.size)
     }
     @Test fun malformedSharePayloadCannotStartATransfer() {

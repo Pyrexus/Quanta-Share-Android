@@ -15,10 +15,15 @@ import kotlinx.serialization.ExperimentalSerializationApi
 @Serializable enum class AppTheme { SYSTEM, LIGHT, OLED }
 @Serializable data class Preferences(
     val theme: AppTheme = AppTheme.SYSTEM,
-    val protectScreens: Boolean = true,
+    val protectScreens: Boolean = false,
     val wifiOnly: Boolean = false,
     val reduceMotion: Boolean = false,
     val appLock: Boolean = false,
+    val batchUpload: Boolean = true,
+    val shortUrls: Boolean = true,
+    val shareWithName: Boolean = false,
+    val saveToCloud: Boolean = true,
+    val displayName: String = "",
 )
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class TransferRecord(
@@ -47,8 +52,22 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val error: String? = null,
     val errorCode: String? = null,
     val favorite: Boolean = false,
+    val fileId: String? = null,
+    val shortUrl: String? = null,
+    val batchId: String? = null,
+    val collectionUrl: String? = null,
+    val collectionToken: String? = null,
+    val collectionShortUrl: String? = null,
+    val senderName: String? = null,
+    val saveToCloud: Boolean = true,
+    val cloudSaved: Boolean = false,
+    val cloudFolderId: String? = null,
+    val bytesPerSecond: Long = 0,
+    val sampleAt: Long = 0,
+    val sampleBytes: Long = 0,
 )
-@Serializable data class AppState(val preferences: Preferences = Preferences(), val records: List<TransferRecord> = emptyList())
+@Serializable data class CloudIdentity(val token: String, val id: String, val name: String = "")
+@Serializable data class AppState(val preferences: Preferences = Preferences(), val records: List<TransferRecord> = emptyList(), val cloudIdentity: CloudIdentity? = null)
 
 data class SelectedFile(val uri: String, val name: String, val size: Long, val mime: String)
 data class ServiceStatus(val available: Boolean? = null, val checking: Boolean = true, val message: String? = null)

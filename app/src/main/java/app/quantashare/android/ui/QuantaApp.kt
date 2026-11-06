@@ -57,7 +57,7 @@ import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.ui.theme.LocalOled
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    HOME("Home", QuantaIcons.Home), TRANSFERS("Transfers", QuantaIcons.Transfers), LIBRARY("Library", QuantaIcons.Library), SETTINGS("Settings", QuantaIcons.Settings)
+    HOME("Home", QuantaIcons.Home), TRANSFERS("Transfers", QuantaIcons.Transfers), LIBRARY("Cloud", QuantaIcons.Cloud), SETTINGS("Profile", QuantaIcons.Profile)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,6 +71,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     val duration = LocalMotion.current
     val oled = LocalOled.current
     LaunchedEffect(ui.route) { ui.route?.let { route -> if (Tab.entries.any { it.name == route }) tabName = route; actions.routeConsumed() } }
+    LaunchedEffect(tab) { if (tab == Tab.LIBRARY) actions.refreshCloud() }
     BackHandler(tab != Tab.HOME && detailsId == null && info == null && confirm == null && !ui.receive.open && ui.incomingFiles.isEmpty()) { tabName = Tab.HOME.name }
     val details: (String) -> Unit = { detailsId = it }
     val remove: (String) -> Unit = { confirm = "remove"; confirmId = it }
@@ -81,7 +82,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
         Row(Modifier.fillMaxSize()) {
             if (wide) NavigationRail(Modifier.fillMaxHeight(), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Spacer(Modifier.size(26.dp))
-                Tab.entries.forEach { item -> NavigationRailItem(tab == item, { tabName = item.name }, icon = { Icon(item.icon, item.label) }, label = { Text(item.label) }, modifier = Modifier.testTag("nav.${item.name.lowercase()}")) }
+                Tab.entries.filter { it != Tab.SETTINGS }.forEach { item -> NavigationRailItem(tab == item, { tabName = item.name }, icon = { Icon(item.icon, item.label) }, label = { Text(item.label) }, modifier = Modifier.testTag("nav.${item.name.lowercase()}")) }
             }
             Scaffold(Modifier.weight(1f), containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
@@ -91,11 +92,12 @@ private enum class Tab(val label: String, val icon: ImageVector) {
                             Text("Quanta Share", style = MaterialTheme.typography.titleLarge)
                         }
                     }, actions = {
+                        IconButton({ tabName = Tab.SETTINGS.name }, Modifier.testTag("nav.settings")) { Icon(QuantaIcons.Profile, "Open profile and settings") }
                         IconButton({ actions.preferences { it.copy(theme = if (oled) AppTheme.LIGHT else AppTheme.OLED) } }, Modifier.testTag("theme.toggle")) { Icon(if (oled) QuantaIcons.Sun else QuantaIcons.Moon, if (oled) "Switch to light theme" else "Switch to OLED theme") }
                     }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
                 }, bottomBar = {
                     if (!wide) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
-                        Tab.entries.forEach { item -> NavigationBarItem(tab == item, { tabName = item.name }, icon = { Icon(item.icon, null, Modifier.size(23.dp)) }, label = { Text(item.label) },
+                        Tab.entries.filter { it != Tab.SETTINGS }.forEach { item -> NavigationBarItem(tab == item, { tabName = item.name }, icon = { Icon(item.icon, null, Modifier.size(23.dp)) }, label = { Text(item.label) },
                             modifier = Modifier.testTag("nav.${item.name.lowercase()}"), colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer, indicatorColor = MaterialTheme.colorScheme.primaryContainer)) }
                     }
                 }) { padding ->
@@ -109,8 +111,8 @@ private enum class Tab(val label: String, val icon: ImageVector) {
                             when (page) {
                                 Tab.HOME -> HomeScreen(state.records, ui.service, actions.chooseFiles, { actions.openReceive("") }, { tabName = Tab.TRANSFERS.name }, { tabName = Tab.LIBRARY.name }, details, actions.refreshService)
                                 Tab.TRANSFERS -> TransfersScreen(state.records, actions.pause, actions.resume, cancel, details, actions.saveElsewhere, remove, actions.chooseFiles)
-                                Tab.LIBRARY -> LibraryScreen(state.records, details, actions.favorite, actions.chooseFiles)
-                                Tab.SETTINGS -> SettingsScreen(state.preferences, actions, canLock, canClear, { info = it }, { confirm = "reset" })
+                                Tab.LIBRARY -> CloudScreen(state, ui, actions, details)
+                                Tab.SETTINGS -> SettingsScreen(state.preferences, actions, canLock, canClear, { info = it }, { confirm = "reset" }, state.cloudIdentity)
                             }
                         }
                     }
@@ -119,8 +121,8 @@ private enum class Tab(val label: String, val icon: ImageVector) {
         }
     }
     if (ui.receive.open) ReceiveSheet(ui.receive, actions)
-    if (ui.incomingFiles.isNotEmpty()) IncomingFilesSheet(ui.incomingFiles, actions.confirmIncoming, actions.dismissIncoming)
-    detailsId?.let { id -> state.records.find { it.id == id }?.let { FileDetailsSheet(it, { detailsId = null }, actions, remove) } }
+    if (ui.incomingFiles.isNotEmpty()) IncomingFilesSheet(ui.incomingFiles, actions.confirmIncoming, actions.dismissIncoming, state.preferences, actions)
+    detailsId?.let { id -> state.records.find { it.id == id }?.let { FileDetailsSheet(it, { detailsId = null }, actions, remove, state.preferences.shortUrls) } }
     info?.let { InfoSheet(it, { info = null }, actions.docs) }
     confirm?.let { kind ->
         AlertDialog(onDismissRequest = { confirm = null }, icon = { Icon(if (kind == "cancel") QuantaIcons.Close else QuantaIcons.Delete, null) },

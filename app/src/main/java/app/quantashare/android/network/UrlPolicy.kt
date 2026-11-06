@@ -18,21 +18,28 @@ class UrlPolicy(origin: String) {
         require(Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}").matches(it)) { "Invalid upload identifier" }
     }
     fun token(token: String): String = token.also {
-        require(Regex("[A-Za-z0-9_-]{43}").matches(it)) { "Invalid share capability" }
+        require(Regex("(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{22})").matches(it)) { "Invalid share capability" }
     }
+    fun profileToken(value: String): String = value.also { require(Regex("[A-Za-z0-9_-]{43}").matches(it)) }
     fun shareUrl(token: String): String = endpoint("s", token(token)).toString()
+    fun collectionUrl(token: String): String = endpoint("c", token(token)).toString()
     fun downloadUrl(token: String): HttpUrl = endpoint("s", token(token), "download")
+    fun previewUrl(token: String): HttpUrl = endpoint("s", token(token), "preview")
+    fun parseCollection(input: String): String? = parse(input, allowDownload = false, collection = true)
+    fun isShareLink(input: String): Boolean = parseShare(input) != null || parseCollection(input) != null
     fun parseShare(input: String): String? = parse(input, allowDownload = false)
     /** Android also routes the exact download URL to us; always show its canonical share page. */
-    fun normalizeIncomingShare(input: String): String? = parse(input, allowDownload = true)?.let(::shareUrl)
-    private fun parse(input: String, allowDownload: Boolean): String? = runCatching {
+    fun normalizeIncomingShare(input: String): String? = parse(input, allowDownload = true)?.let(::shareUrl) ?: parseCollection(input)?.let(::collectionUrl)
+    private fun parse(input: String, allowDownload: Boolean, collection: Boolean = false): String? = runCatching {
         if (input.length > 2048) return null
         val url = input.trim().toHttpUrl()
-        if (!owns(url) || url.query != null || url.fragment != null) return null
+        val legacy = origin.host == "quanta-share.100coldice.workers.dev" && url.isHttps && url.host == "tgstore.100coldice.workers.dev" && url.port == 443 && url.username.isEmpty() && url.password.isEmpty()
+        if ((!owns(url) && !legacy) || url.query != null || url.fragment != null) return null
         val parts = url.pathSegments
-        if (parts.size !in 2..3 || parts[0] != "s") return null
+        val prefix = if (collection) "c" else "s"
+        if (parts.size !in 2..3 || parts[0] != prefix) return null
         val suffix = if (parts.size == 3 && allowDownload && parts[2] == "download") "/download" else ""
-        if (parts.size == 3 && suffix.isEmpty() || url.encodedPath != "/s/${parts[1]}$suffix") return null
+        if (parts.size == 3 && suffix.isEmpty() || url.encodedPath != "/$prefix/${parts[1]}$suffix") return null
         token(parts[1])
     }.getOrNull()
 }

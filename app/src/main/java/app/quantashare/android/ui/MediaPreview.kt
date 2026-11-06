@@ -1,0 +1,192 @@
+package app.quantashare.android.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.media.MediaPlayer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import app.quantashare.android.QuantaApplication
+import app.quantashare.android.util.FileRules
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/** Native, inline previews use only the trusted Quanta origin or a user-selected content URI. */
+@Composable fun MediaPreview(name: String, mime: String, size: Long, token: String? = null, sourceUri: String? = null, thumbnail: Boolean = false) {
+    val context = LocalContext.current
+    val api = (context.applicationContext as QuantaApplication).graph.api
+    val source = sourceUri ?: token?.let { api.urls.previewUrl(it).toString() } ?: return
+    val kind = FileRules.kind(name, mime)
+    when {
+        kind == "Image" -> {
+            var failed by remember(source) { mutableStateOf(false) }
+            val bitmap by produceState<Bitmap?>(null, source) {
+                value = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bytes = if (sourceUri != null) context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { input ->
+                            val output = java.io.ByteArrayOutputStream(); val buffer = ByteArray(64 * 1024)
+                            while (output.size() <= 32 * 1024 * 1024) { val read = input.read(buffer); if (read < 0) break; output.write(buffer, 0, read) }
+                            require(output.size() <= 32 * 1024 * 1024); output.toByteArray()
+                        } ?: error("Unavailable")
+                            else api.previewBytes(checkNotNull(token), if (thumbnail) 10 * 1024 * 1024 else 32 * 1024 * 1024)
+                        try {
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                            val edge = if (thumbnail) 512 else 2048
+                            val options = BitmapFactory.Options().apply { inSampleSize = (maxOf(bounds.outWidth, bounds.outHeight) / edge).coerceAtLeast(1) }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: error("Unavailable")
+                        } finally { bytes.fill(0) }
+                    }.getOrElse { failed = true; null }
+                }
+            }
+            var zoom by remember(source) { mutableFloatStateOf(1f) }
+            var pan by remember(source) { mutableStateOf(Offset.Zero) }
+            val transform = rememberTransformableState { factor, movement, _ -> zoom = (zoom * factor).coerceIn(1f, 5f); pan = if (zoom <= 1f) Offset.Zero else pan + movement }
+            Box(Modifier.fillMaxWidth().height(if (thumbnail) 150.dp else 300.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
+                bitmap?.let { Image(it.asImageBitmap(), "Preview of $name", Modifier.fillMaxWidth().height(if (thumbnail) 150.dp else 300.dp)
+                    .then(if (thumbnail) Modifier else Modifier.transformable(transform)).graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }, contentScale = if (thumbnail) ContentScale.Crop else ContentScale.Fit) }
+                    ?: if (failed) { FileBadge(name, mime, large = true) } else { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+            }
+            if (!thumbnail && bitmap != null) Text("Pinch to zoom", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        kind == "Video" && !thumbnail -> {
+            val player = remember(source) { VideoView(context) }
+            val controller = remember(source) { MediaController(context) }
+            var failed by remember(source) { mutableStateOf(false) }
+            DisposableEffect(player) {
+                player.setMediaController(controller); controller.setAnchorView(player)
+                player.setVideoURI(Uri.parse(source))
+                player.setOnErrorListener { _, _, _ -> failed = true; true }
+                onDispose { player.stopPlayback() }
+            }
+            Box(Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
+                AndroidView({ player }, Modifier.fillMaxWidth().height(280.dp))
+            }
+            TextButton({ player.start(); controller.show(4000) }) { Icon(QuantaIcons.Play, null, Modifier.size(19.dp)); Text(if (failed) "Try video again" else "Play video", Modifier.padding(start = 8.dp)) }
+        }
+        kind == "Audio" && !thumbnail -> {
+            val player = remember(source) { MediaPlayer() }
+            var ready by remember(source) { mutableStateOf(false) }
+            var playing by remember(source) { mutableStateOf(false) }
+            var position by remember(source) { mutableIntStateOf(0) }
+            var duration by remember(source) { mutableIntStateOf(0) }
+            var failed by remember(source) { mutableStateOf(false) }
+            DisposableEffect(player) {
+                runCatching {
+                    player.setDataSource(context, Uri.parse(source)); player.setOnPreparedListener { ready = true; duration = it.duration.coerceAtLeast(1) }
+                    player.setOnCompletionListener { playing = false; position = 0 }
+                    player.setOnErrorListener { _, _, _ -> failed = true; true }; player.prepareAsync()
+                }.onFailure { failed = true }
+                onDispose { player.release() }
+            }
+            LaunchedEffect(playing) { while (playing) { position = runCatching { player.currentPosition }.getOrDefault(0); delay(400) } }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                FileBadge(name, mime, large = true)
+                Slider(position.toFloat(), { position = it.toInt(); if (ready) player.seekTo(position) }, valueRange = 0f..duration.coerceAtLeast(1).toFloat(), enabled = ready)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(mediaTime(position), style = MaterialTheme.typography.bodySmall); Text(mediaTime(duration), style = MaterialTheme.typography.bodySmall) }
+                TextButton({ if (playing) player.pause() else player.start(); playing = !playing }, enabled = ready) { Icon(if (playing) QuantaIcons.Pause else QuantaIcons.Play, null, Modifier.size(22.dp)); Text(if (failed) "Audio unavailable" else if (!ready) "Loading audio…" else if (playing) "Pause" else "Play audio", Modifier.padding(start = 8.dp)) }
+            }
+        }
+        (mime == "application/pdf" || name.endsWith(".pdf", true)) && !thumbnail -> PdfPreview(source, sourceUri, token)
+        !thumbnail -> {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                FileBadge(name, mime, large = true)
+                Text(name, style = MaterialTheme.typography.titleSmall)
+                Text("${FileRules.kind(name, mime)} · ${FileRules.size(size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Download to open in a compatible app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        else -> FileBadge(name, mime, large = true)
+    }
+}
+
+@Composable private fun PdfPreview(source: String, sourceUri: String?, token: String?) {
+    val context = LocalContext.current
+    val api = (context.applicationContext as QuantaApplication).graph.api
+    val temp = remember(source) { File.createTempFile("quanta-preview-", ".pdf", context.cacheDir) }
+    var ready by remember(source) { mutableStateOf(false) }
+    var error by remember(source) { mutableStateOf<String?>(null) }
+    var page by remember(source) { mutableIntStateOf(0) }
+    var pages by remember(source) { mutableIntStateOf(0) }
+    var bitmap by remember(source) { mutableStateOf<Bitmap?>(null) }
+    DisposableEffect(temp) { onDispose { temp.delete() } }
+    LaunchedEffect(source) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (sourceUri != null) context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { input -> temp.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024); var bytes = 0L
+                    while (true) { val read = input.read(buffer); if (read < 0) break; bytes += read; require(bytes <= 512L * 1024 * 1024); output.write(buffer, 0, read) }
+                } } ?: kotlin.error("Unavailable") else api.previewFile(checkNotNull(token), temp)
+                ready = true
+            }.onFailure { error = "This PDF could not be previewed. Download it to open." }
+        }
+    }
+    LaunchedEffect(ready, page) {
+        if (!ready) return@LaunchedEffect
+        bitmap = withContext(Dispatchers.IO) {
+            runCatching { PdfRenderer(ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY)).use { renderer ->
+                pages = renderer.pageCount
+                renderer.openPage(page.coerceIn(0, (pages - 1).coerceAtLeast(0))).use { pdf ->
+                    val width = 1200; val height = (width.toDouble() * pdf.height / pdf.width.coerceAtLeast(1)).toInt().coerceIn(1, 6000)
+                    Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { image -> image.eraseColor(android.graphics.Color.WHITE); pdf.render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+                }
+            } }.getOrElse { error = "This PDF could not be previewed. Download it to open."; null }
+        }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.fillMaxWidth().height(380.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
+            bitmap?.let { Image(it.asImageBitmap(), "PDF page ${page + 1}", Modifier.fillMaxWidth().height(380.dp), contentScale = ContentScale.Fit) }
+                ?: error?.let { Text(it, Modifier.padding(24.dp), style = MaterialTheme.typography.bodySmall) } ?: CircularProgressIndicator(Modifier.size(24.dp))
+        }
+        if (pages > 0) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton({ page-- }, enabled = page > 0) { Text("Previous") }
+            Text("${page + 1} / $pages", style = MaterialTheme.typography.labelMedium)
+            TextButton({ page++ }, enabled = page + 1 < pages) { Text("Next") }
+        }
+    }
+}
+private fun mediaTime(millis: Int): String = "%d:%02d".format(millis / 60_000, (millis / 1000) % 60)

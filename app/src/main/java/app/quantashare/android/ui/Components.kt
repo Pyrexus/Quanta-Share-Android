@@ -47,7 +47,7 @@ import app.quantashare.android.util.FileRules
 @Composable fun FileBadge(name: String, mime: String, modifier: Modifier = Modifier, large: Boolean = false) {
     val kind = FileRules.kind(name, mime)
     val colors = MaterialTheme.colorScheme
-    val icon = when (kind) { "Image" -> QuantaIcons.Image; "Video" -> QuantaIcons.Video; "Audio" -> QuantaIcons.Audio; else -> QuantaIcons.File }
+    val icon = if (mime == "application/x-quanta-collection") QuantaIcons.Grid else when (kind) { "Image" -> QuantaIcons.Image; "Video" -> QuantaIcons.Video; "Audio" -> QuantaIcons.Audio; else -> QuantaIcons.File }
     val background = when (kind) { "Image" -> colors.primaryContainer; "Video" -> colors.tertiaryContainer; else -> colors.secondaryContainer }
     val foreground = when (kind) { "Image" -> colors.onPrimaryContainer; "Video" -> colors.onTertiaryContainer; else -> colors.onSecondaryContainer }
     Box(modifier.size(if (large) 72.dp else 48.dp).clip(RoundedCornerShape(if (large) 22.dp else 16.dp)).background(background), contentAlignment = Alignment.Center) {

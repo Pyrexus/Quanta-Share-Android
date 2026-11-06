@@ -11,6 +11,10 @@ import androidx.compose.ui.unit.dp
 
 /** Small original line icons; vectors stay crisp at any display density. */
 object QuantaIcons {
+    val Cloud = icon("Quanta Cloud") { moveTo(7f, 19f); curveTo(0f, 19f, 0f, 9f, 7f, 9f); curveTo(7f, 1f, 19f, 1f, 19f, 10f); curveTo(26f, 10f, 25f, 19f, 19f, 19f); lineTo(7f, 19f) }
+    val Profile = icon("Profile") { moveTo(17f, 7f); curveTo(17f, 13.7f, 7f, 13.7f, 7f, 7f); curveTo(7f, .3f, 17f, .3f, 17f, 7f); moveTo(3f, 22f); lineTo(3f, 19f); curveTo(3f, 11f, 21f, 11f, 21f, 19f); lineTo(21f, 22f) }
+    val Folder = icon("Folder") { moveTo(3f, 5f); lineTo(10f, 5f); lineTo(12f, 8f); lineTo(21f, 8f); lineTo(21f, 20f); lineTo(3f, 20f); close() }
+    val Grid = icon("Collection") { moveTo(3f, 3f); lineTo(10f, 3f); lineTo(10f, 10f); lineTo(3f, 10f); close(); moveTo(14f, 3f); lineTo(21f, 3f); lineTo(21f, 10f); lineTo(14f, 10f); close(); moveTo(3f, 14f); lineTo(10f, 14f); lineTo(10f, 21f); lineTo(3f, 21f); close(); moveTo(14f, 14f); lineTo(21f, 14f); lineTo(21f, 21f); lineTo(14f, 21f); close() }
     private fun icon(name: String, draw: PathBuilder.() -> Unit): ImageVector = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
         .apply { path(fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round, pathBuilder = draw) }.build()
     val Home = icon("Home") { moveTo(3f, 10f); lineTo(12f, 3f); lineTo(21f, 10f); moveTo(5f, 9f); lineTo(5f, 20f); lineTo(10f, 20f); lineTo(10f, 14f); lineTo(14f, 14f); lineTo(14f, 20f); lineTo(19f, 20f); lineTo(19f, 9f) }

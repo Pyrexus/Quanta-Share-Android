@@ -23,6 +23,16 @@ class UrlPolicyTest {
         assertThrows(IllegalArgumentException::class.java) { policy.uploadId("../../admin") }
         assertThrows(IllegalArgumentException::class.java) { policy.token("a\r\nAuthorization: bad") }
     }
+    @Test fun recognizesShortAndCollectionLinksWithoutPermittingProfileKeyAliases() {
+        val short = "q".repeat(22)
+        assertEquals(short, policy.parseShare(policy.shareUrl(short)))
+        assertEquals(short, policy.parseCollection(policy.collectionUrl(short)))
+        assertEquals(policy.collectionUrl(token), policy.normalizeIncomingShare(policy.collectionUrl(token)))
+        assertTrue(policy.isShareLink(policy.collectionUrl(short)))
+        assertNull(policy.parseShare(policy.collectionUrl(token)))
+        assertThrows(IllegalArgumentException::class.java) { policy.profileToken(short) }
+        assertNull(policy.parseCollection("https://evil.test/c/$token"))
+    }
     @Test fun directDownloadsNormalizeWithoutAcceptingOtherPathsOrOrigins() {
         assertEquals(policy.shareUrl(token), policy.normalizeIncomingShare(policy.downloadUrl(token).toString()))
         assertEquals(policy.shareUrl(token), policy.normalizeIncomingShare(policy.shareUrl(token)))

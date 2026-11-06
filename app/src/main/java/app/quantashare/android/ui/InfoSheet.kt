@@ -23,8 +23,8 @@ import androidx.compose.ui.unit.dp
             Eyebrow("QUANTA SHARE, WITH CLARITY", QuantaIcons.Shield)
             Text(if (kind == "about") "Small effort.\nMore possibility." else "Your files.\nA few clear facts.", style = MaterialTheme.typography.headlineMedium)
             if (kind == "about") {
-                InfoParagraph("Made to move things forward", "A native Android companion for Quanta Share, built by Pyrexus with Kotlin, Jetpack Compose, and Material 3. Share files without creating an account. Save links on your own device. Come back whenever you need them.")
-                InfoParagraph("Thoughtful by default", "Self-hosted Sora and Inter fonts, an OLED black theme, accessible controls, reduced motion, and Android’s own file picker. No advertising or analytics SDKs are included.")
+                InfoParagraph("Made to move things forward", "Share a file or an entire collection in one link. Keep photos, videos, music, documents, and everything else in your personal Quanta Cloud. Your private recovery key reconnects your cloud on another device.")
+                InfoParagraph("Thoughtful by default", "Sora and Inter fonts, an OLED black theme, smooth motion, native media previews, and Android’s own file picker. No advertising or analytics SDKs are included.")
                 TextButton({ docs("developers") }) { Text("Explore the developer API") }
                 Text("Sora and Inter are distributed under the SIL Open Font License. This application and its original code are licensed under MIT. Dependency licenses are included in the project documentation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {

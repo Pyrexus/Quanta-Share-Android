@@ -20,6 +20,20 @@ class TransferRepositoryTest {
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         return VaultCipher { key }
     }
+    @Test fun preservesEncryptedCloudIdentityWhenClearingOnlyDeviceHistory() = runBlocking {
+        val root = Files.createTempDirectory("quanta-cloud-identity").toFile(); val cipher = cipher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val repository = TransferRepository(root, cipher, scope)
+            val identity = CloudIdentity("r".repeat(43), UUID.randomUUID().toString(), "Ayush")
+            repository.cloudIdentity(identity)
+            assertFalse(File(root, "history.vault").readBytes().toString(Charsets.UTF_8).contains(identity.token))
+            val restored = TransferRepository(root, cipher, scope); restored.awaitLoaded()
+            assertEquals(identity, restored.state.value.cloudIdentity)
+            restored.reset(keepPreferences = true)
+            assertEquals(identity, restored.state.value.cloudIdentity)
+        } finally { scope.cancel() }
+    }
     @Test fun persistsCapabilitiesEncryptedAndRestoresInterruptedTransfers() = runBlocking {
         val root = Files.createTempDirectory("quanta-history").toFile(); val cipher = cipher()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

@@ -5,11 +5,14 @@ import app.quantashare.android.data.SelectedFile
 import app.quantashare.android.data.ServiceStatus
 import app.quantashare.android.data.TransferRecord
 import app.quantashare.android.network.SharedFile
+import app.quantashare.android.network.SharedCollection
+import app.quantashare.android.network.CloudListing
 
 data class ReceiveState(val open: Boolean = false, val input: String = "", val loading: Boolean = false,
-    val error: String? = null, val file: SharedFile? = null, val token: String? = null)
+    val error: String? = null, val file: SharedFile? = null, val token: String? = null, val collection: SharedCollection? = null)
 data class TransientState(val receive: ReceiveState = ReceiveState(), val incomingFiles: List<SelectedFile> = emptyList(),
-    val service: ServiceStatus = ServiceStatus(), val route: String? = null)
+    val service: ServiceStatus = ServiceStatus(), val route: String? = null, val cloud: CloudListing = CloudListing(), val cloudLoading: Boolean = false,
+    val cloudError: String? = null, val cloudFolderId: String? = null, val cloudFolderName: String = "My Cloud")
 
 /** Platform actions stay out of the composables so the real screens can be tested independently. */
 data class AppActions(
@@ -38,4 +41,14 @@ data class AppActions(
     val confirmIncoming: () -> Unit = {},
     val dismissIncoming: () -> Unit = {},
     val routeConsumed: () -> Unit = {},
+    val refreshCloud: () -> Unit = {},
+    val browseCloud: (String?, String) -> Unit = { _, _ -> },
+    val createFolder: (String) -> Unit = {},
+    val renameCloud: (String, String) -> Unit = { _, _ -> },
+    val moveCloud: (String, String?) -> Unit = { _, _ -> },
+    val removeCloud: (String) -> Unit = {},
+    val saveProfile: (String) -> Unit = {},
+    val restoreProfile: (String) -> Unit = {},
+    val copyRecovery: (String) -> Unit = {},
+    val saveQr: (String) -> Unit = {},
 )

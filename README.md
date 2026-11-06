@@ -4,14 +4,14 @@
 
 **Big files. Small effort.**
 
-Native, account-free file sharing. Pick a file, get a link, send it.
+Native file sharing and your personal Quanta Cloud. Pick files, share one link, keep everything close.
 
 [![Release](https://img.shields.io/github/v/release/Pyrexus/Quanta-Share-Android?style=flat-square&color=176b48)](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-176b48?style=flat-square&logo=android&logoColor=white)](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest)
 [![Build](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml)
 [![License](https://img.shields.io/badge/License-MIT-171717?style=flat-square)](LICENSE)
 
-**[Download APK](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest/download/Quanta-Share.apk)** · [Release notes](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest) · [Web app](https://tgstore.100coldice.workers.dev)
+**[Download APK](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest/download/Quanta-Share.apk)** · [Release notes](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest) · [Web app](https://quanta-share.100coldice.workers.dev)
 
 </div>
 
@@ -19,12 +19,16 @@ Native, account-free file sharing. Pick a file, get a link, send it.
 
 - **Instant sharing** — upload without signing up; send files directly from Android's Share menu.
 - **Any file format** — photos, videos, documents, archives, and everything in between.
-- **Resumable transfers** — real progress, pause, resume, retry, and cancellation recovery.
+- **Batch sharing** — one compact link for selected files, with a swipeable media collection.
+- **Resumable transfers** — real progress, upload/download speed, time remaining, pause, resume, retry, and cancellation recovery.
 - **Verified downloads** — SHA-256 checks before files are saved to your chosen folder.
-- **Your link library** — search, favorites, saved links, and QR sharing.
+- **Quanta Cloud** — a personal server-backed library, folders, search, media filters, usage statistics, rename, move, and downloads across devices using a private recovery key.
+- **Native previews** — images with pinch and pan, video, audio, multipage PDFs, and information for other files.
+- **Personal sharing** — set a profile name or share anonymously; settings live in Profile.
+- **Beautiful QR sharing** — export a styled PNG with the Quanta logo.
 - **Material 3** — Sora + Inter, smooth motion, clear light mode, and true OLED black.
-- **Privacy controls** — encrypted local history and temporary copies, optional biometric/device lock, and screenshot protection.
-- **Thoughtful defaults** — reduced motion and unmetered-network options; no ads or analytics SDKs.
+- **Privacy controls** — encrypted recovery keys, local history, and transfer copies, with optional biometric/device lock. Screenshots are available.
+- **Thoughtful defaults** — smooth motion and unmetered-network options; no ads or analytics SDKs.
 
 ## Screenshots
 
@@ -37,7 +41,7 @@ Native, account-free file sharing. Pick a file, get a link, send it.
 ## Install & start sharing
 
 1. **[Download Quanta-Share.apk](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest/download/Quanta-Share.apk)** and open it. Allow installation from your browser or file manager if Android asks. Requires **Android 8.0 or later**.
-2. Tap **Choose files**, select your files, and send the finished link.
+2. Tap **Choose files**, select your files, choose batch or separate links, and share the finished link.
 
 To receive a file, open or paste a Quanta Share link, tap **Save file**, and choose its destination.
 
@@ -62,7 +66,7 @@ Every push builds an APK and runs automated checks. Trusted pushes to `main` als
 
 [Build & signing](docs/BUILD.md) · [API guide](docs/API.md) · [Security](SECURITY.md) · [Licenses](docs/THIRD_PARTY_NOTICES.md)
 
-For help, use **Settings → Support & report misuse** or [GitHub Issues](https://github.com/Pyrexus/Quanta-Share-Android/issues). Report security issues privately as described in [SECURITY.md](SECURITY.md).
+For help, use **Profile → Support & report misuse** or [GitHub Issues](https://github.com/Pyrexus/Quanta-Share-Android/issues). Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
 <div align="center">
 

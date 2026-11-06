@@ -66,7 +66,7 @@ private val Oled = darkColorScheme(
 
 @Composable fun QuantaTheme(preferences: Preferences = Preferences(), content: @Composable () -> Unit) {
     val dark = when (preferences.theme) { AppTheme.SYSTEM -> isSystemInDarkTheme(); AppTheme.OLED -> true; AppTheme.LIGHT -> false }
-    val duration = if (preferences.reduceMotion) 0 else 400
+    val duration = 400
     val target = if (dark) Oled else Light
     @Composable fun smooth(color: Color): Color {
         val value by animateColorAsState(color, tween(duration, easing = FastOutSlowInEasing), label = "Theme color")
@@ -81,7 +81,7 @@ private val Oled = darkColorScheme(
         surfaceContainerLowest = smooth(target.surfaceContainerLowest), surfaceContainerLow = smooth(target.surfaceContainerLow), surfaceContainer = smooth(target.surfaceContainer),
         surfaceContainerHigh = smooth(target.surfaceContainerHigh), surfaceContainerHighest = smooth(target.surfaceContainerHighest),
     )
-    CompositionLocalProvider(LocalMotion provides if (preferences.reduceMotion) 0 else 300, LocalOled provides dark) {
+    CompositionLocalProvider(LocalMotion provides 300, LocalOled provides dark) {
         MaterialTheme(colorScheme = colors, shapes = Shapes(RoundedCornerShape(8.dp), RoundedCornerShape(12.dp), RoundedCornerShape(18.dp), RoundedCornerShape(24.dp), RoundedCornerShape(30.dp)), typography = Type, content = content)
     }
 }

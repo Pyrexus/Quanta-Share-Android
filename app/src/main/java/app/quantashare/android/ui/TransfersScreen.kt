@@ -44,7 +44,7 @@ fun TransferRecord.statusLabel(): String = when (status) {
     TransferStatus.QUEUED -> "Waiting for network"
     TransferStatus.PREPARING -> "Preparing a private copy"
     TransferStatus.UPLOADING -> "Uploading securely"
-    TransferStatus.VERIFYING -> "Checking file integrity"
+    TransferStatus.VERIFYING -> if (kind == TransferKind.UPLOAD) "Finishing your upload" else "Verifying download"
     TransferStatus.DOWNLOADING -> "Downloading securely"
     TransferStatus.SAVING -> "Saving to your folder"
     TransferStatus.PAUSED -> "Paused · ready when you are"
@@ -87,7 +87,15 @@ fun TransferRecord.statusLabel(): String = when (status) {
         if (visible.isEmpty()) item {
             EmptyState("Nothing on the move", "Your uploads and downloads will appear here, with controls that keep you in charge.", QuantaIcons.Transfers, action = { TextButton(choose) { Text("Share a file") } })
         }
-        items(visible, key = { it.id }) { record -> TransferCard(record, pause, resume, cancel, details, saveElsewhere, remove) }
+        items(visible.groupBy { it.batchId ?: it.id }.values.toList(), key = { it.first().batchId ?: it.first().id }) { rows ->
+            val source = rows.firstOrNull { it.collectionUrl != null } ?: rows.first()
+            val record = if (rows.size == 1) source else source.copy(name = "${rows.size} files in one collection", mime = "application/x-quanta-collection",
+                size = rows.sumOf { it.size.coerceAtLeast(0) }, progressBytes = rows.sumOf { it.progressBytes }, bytesPerSecond = rows.sumOf { it.bytesPerSecond },
+                status = rows.firstOrNull { it.status.running }?.status ?: rows.firstOrNull { it.status == TransferStatus.QUEUED }?.status
+                    ?: rows.firstOrNull { it.status == TransferStatus.FAILED }?.status ?: if (rows.all { it.status == TransferStatus.COMPLETE }) TransferStatus.COMPLETE else source.status)
+            TransferCard(record, { rows.forEach { row -> pause(row.id) } }, { rows.forEach { row -> resume(row.id) } }, { rows.forEach { row -> cancel(row.id) } },
+                details, saveElsewhere, { rows.forEach { row -> remove(row.id) } })
+        }
         if (records.isNotEmpty()) item { Text("Android may pause transfers to protect battery or storage. Unfinished uploads can expire; your published links have no scheduled expiry.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) }
     }
 }
@@ -113,6 +121,13 @@ fun TransferRecord.statusLabel(): String = when (status) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(record.statusLabel(), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = if (record.status == TransferStatus.FAILED) colors.error else colors.onSurfaceVariant)
                 if (record.status.running && record.status != TransferStatus.VERIFYING && record.size > 0) Text("${(target * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = colors.primary)
+            }
+            if (record.status in setOf(TransferStatus.UPLOADING, TransferStatus.DOWNLOADING)) {
+                val seconds = if (record.bytesPerSecond > 0) ((record.size - record.progressBytes).coerceAtLeast(0) / record.bytesPerSecond) else -1
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(if (record.bytesPerSecond > 0) "${FileRules.size(record.bytesPerSecond)}/s" else "Measuring speed…", style = MaterialTheme.typography.bodySmall, color = colors.primary)
+                    Text(if (seconds < 0) "Estimating time" else if (seconds < 60) "~${seconds.coerceAtLeast(1)}s left" else if (seconds < 3600) "~${(seconds + 59) / 60}m left" else "~${seconds / 3600}h ${(seconds % 3600) / 60}m left", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
             }
             record.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (record.status == TransferStatus.FAILED) colors.error else colors.onSurfaceVariant) }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {

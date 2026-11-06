@@ -57,6 +57,7 @@ import app.quantashare.android.data.TransferKind
 import app.quantashare.android.data.TransferRecord
 import app.quantashare.android.data.TransferStatus
 import app.quantashare.android.util.FileRules
+import app.quantashare.android.util.BrandedQr
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.MultiFormatWriter
@@ -118,13 +119,17 @@ import kotlinx.coroutines.withContext
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun FileDetailsSheet(record: TransferRecord, dismiss: () -> Unit, actions: AppActions, remove: (String) -> Unit) {
+@Composable fun FileDetailsSheet(record: TransferRecord, dismiss: () -> Unit, actions: AppActions, remove: (String) -> Unit, useShortUrls: Boolean = true) {
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             FileBadge(record.name, record.mime, large = true)
             Text(record.name, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.testTag("details.name"))
             Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)} · ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(record.createdAt))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            record.shareUrl?.let { url ->
+            MediaPreview(record.name, record.mime, record.size, record.shareToken, if (record.kind == TransferKind.DOWNLOAD) record.destinationUri else null)
+            val shareUrl = if (record.collectionUrl != null) (if (useShortUrls) record.collectionShortUrl ?: record.collectionUrl else record.collectionUrl)
+                else (if (useShortUrls) record.shortUrl ?: record.shareUrl else record.shareUrl)
+            shareUrl?.let { url ->
+                if (record.collectionUrl != null) Eyebrow("ONE LINK FOR YOUR COLLECTION", QuantaIcons.Grid)
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Row(Modifier.padding(start = 15.dp, end = 3.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(QuantaIcons.Link, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
@@ -137,8 +142,10 @@ import kotlinx.coroutines.withContext
                     OutlinedButton({ actions.copy(url) }, Modifier.weight(1f).height(52.dp)) { Icon(QuantaIcons.Copy, null, Modifier.size(18.dp)); Spacer(Modifier.size(9.dp)); Text("Copy") }
                 }
                 QrCode(url)
+                TextButton({ actions.saveQr(url) }, Modifier.fillMaxWidth()) { Icon(QuantaIcons.Download, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("Download QR") }
+                if (record.collectionUrl != null) TextButton({ dismiss(); actions.openReceive(url) }) { Text("View collection") }
                 Text("Anyone with this link or QR code can download the file. Share it thoughtfully.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                if (record.kind == TransferKind.UPLOAD) OutlinedButton({ dismiss(); actions.openReceive(url) }, Modifier.fillMaxWidth().height(50.dp)) { Icon(QuantaIcons.Download, null, Modifier.size(18.dp)); Spacer(Modifier.size(9.dp)); Text("Download a copy") }
+                if (record.kind == TransferKind.UPLOAD) OutlinedButton({ dismiss(); actions.openReceive(record.shareUrl ?: url) }, Modifier.fillMaxWidth().height(50.dp)) { Icon(QuantaIcons.Download, null, Modifier.size(18.dp)); Spacer(Modifier.size(9.dp)); Text("Download a copy") }
             }
             if (record.kind == TransferKind.DOWNLOAD && record.destinationUri != null) Button({ actions.openFile(record) }, Modifier.fillMaxWidth().height(52.dp)) { Icon(QuantaIcons.External, null, Modifier.size(18.dp)); Spacer(Modifier.size(9.dp)); Text("Open saved file") }
             record.sha256?.let { sha ->
@@ -156,14 +163,12 @@ import kotlinx.coroutines.withContext
         }
     }
 }
-@Composable private fun QrCode(url: String) {
+@Composable fun QrCode(url: String) {
     var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(url) {
         bitmap = withContext(Dispatchers.Default) {
-            val matrix = MultiFormatWriter().encode(url, BarcodeFormat.QR_CODE, 256, 256, mapOf(EncodeHintType.MARGIN to 4))
-            val pixels = IntArray(256 * 256) { index -> if (matrix[index % 256, index / 256]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
-            Bitmap.createBitmap(pixels, 256, 256, Bitmap.Config.ARGB_8888)
+            BrandedQr.create(url)
         }
     }
-    bitmap?.let { Image(it.asImageBitmap(), "QR code for this private file link", Modifier.size(144.dp).clip(RoundedCornerShape(16.dp)).background(Color.White)) }
+    bitmap?.let { Image(it.asImageBitmap(), "QR code for this private file link", Modifier.size(196.dp).clip(RoundedCornerShape(20.dp)).background(Color.White)) }
 }

@@ -61,6 +61,9 @@ import app.quantashare.android.ui.QuantaViewModel
 import app.quantashare.android.ui.theme.LocalOled
 import app.quantashare.android.ui.theme.QuantaTheme
 import app.quantashare.android.util.FileRules
+import app.quantashare.android.util.BrandedQr
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -73,6 +76,20 @@ class MainActivity : FragmentActivity() {
     private lateinit var biometric: BiometricPrompt
     private var authenticationPurpose = "unlock"
     private var pendingPicker = ""
+    private var pendingQrUrl: String? = null
+    private val qrPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val url = pendingQrUrl; pendingQrUrl = null
+        if (uri != null && url != null) lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val bitmap = BrandedQr.create(url, poster = true)
+                    try { contentResolver.openOutputStream(uri, "w")?.use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } ?: error("Destination unavailable") }
+                    finally { bitmap.recycle() }
+                }
+                model.notice("Your Quanta QR is saved.")
+            } catch (_: Exception) { model.notice("The QR could not be saved. Choose another location and try again.") }
+        }
+    }
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
             uris.forEach { uri -> runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
@@ -80,7 +97,7 @@ class MainActivity : FragmentActivity() {
                 try {
                     val files = model.selected(uris)
                     lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-                    if (files.isNotEmpty()) model.upload(files)
+                    if (files.isNotEmpty()) model.incoming(files)
                 } catch (_: Exception) { model.notice("The selected files could not be opened. Choose them again.") }
             }
         }
@@ -107,9 +124,10 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingPicker = savedInstanceState?.getString("pending_picker").orEmpty()
+        pendingQrUrl = savedInstanceState?.getString("pending_qr")
         authenticationPurpose = savedInstanceState?.getString("authentication_purpose") ?: "unlock"
         enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.decorView.filterTouchesWhenObscured = true
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         biometric = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
@@ -131,8 +149,7 @@ class MainActivity : FragmentActivity() {
                 val locked = ready && state.preferences.appLock && !session
                 val oled = LocalOled.current
                 SideEffect {
-                    if (!ready || locked || state.preferences.protectScreens || state.preferences.appLock) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     WindowCompat.getInsetsController(window, window.decorView).apply {
                         isAppearanceLightStatusBars = !oled; isAppearanceLightNavigationBars = !oled
                     }
@@ -174,6 +191,18 @@ class MainActivity : FragmentActivity() {
         copy = ::copyPrivate, share = ::sharePrivate, openFile = ::openSavedFile,
         docs = { kind -> if (kind in setOf("docs", "developers")) openExternal(Intent(Intent.ACTION_VIEW, Uri.parse(model.graph.api.urls.endpoint(kind).toString()))) },
         report = ::report,
+        refreshCloud = model::refreshCloud, browseCloud = model::browseCloud, createFolder = { model.createFolder(it) },
+        renameCloud = { id, name -> model.renameCloud(id, name) }, removeCloud = { model.removeCloud(it) },
+        moveCloud = { id, folder -> model.moveCloud(id, folder) },
+        saveProfile = { model.saveProfile(it) }, restoreProfile = { model.restoreProfile(it) },
+        copyRecovery = { value ->
+            if (safeToInteract() && runCatching { model.graph.api.urls.profileToken(value) }.isSuccess) {
+                val clip = ClipData.newPlainText("Private Quanta Cloud recovery key", value)
+                clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(clip); model.notice("Recovery key copied. Keep it private.")
+            }
+        },
+        saveQr = { url -> if (safeToInteract() && model.graph.api.urls.isShareLink(url)) { pendingQrUrl = url; qrPicker.launch("Quanta-Share-QR.png") } },
     )
     private fun safeToInteract(): Boolean = !model.state.value.preferences.appLock || unlocked.value
     private fun requestPicker(kind: String) {
@@ -192,7 +221,7 @@ class MainActivity : FragmentActivity() {
             .putExtra(Intent.EXTRA_TITLE, FileRules.name(name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), save = true)
     }
     private fun copyPrivate(value: String) {
-        if (!safeToInteract() || model.graph.api.urls.parseShare(value) == null) return
+        if (!safeToInteract() || !model.graph.api.urls.isShareLink(value)) return
         val clip = ClipData.newPlainText("Quanta Share link", value)
         clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
         runCatching { getSystemService(ClipboardManager::class.java).setPrimaryClip(clip) }
@@ -200,7 +229,7 @@ class MainActivity : FragmentActivity() {
             .onFailure { model.notice("Clipboard access isn’t available. Use Share link instead.") }
     }
     private fun sharePrivate(value: String) {
-        if (!safeToInteract() || model.graph.api.urls.parseShare(value) == null) return
+        if (!safeToInteract() || !model.graph.api.urls.isShareLink(value)) return
         openExternal(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, value), "Share your Quanta link"))
     }
     private fun openSavedFile(record: TransferRecord) {
@@ -243,6 +272,7 @@ class MainActivity : FragmentActivity() {
     override fun onStop() { if (model.state.value.preferences.appLock) unlocked.value = false; super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("pending_picker", pendingPicker); outState.putString("authentication_purpose", authenticationPurpose)
+        outState.putString("pending_qr", pendingQrUrl)
         super.onSaveInstanceState(outState)
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handleIncoming(intent) }

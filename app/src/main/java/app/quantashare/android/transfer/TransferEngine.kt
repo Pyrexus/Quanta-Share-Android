@@ -150,7 +150,7 @@ class TransferEngine(
             }
         }
         if (item.uploadId == null || item.uploadToken == null) {
-            val session = api.initialize(item.name, item.size, item.mime)
+            val session = api.initialize(item.name, item.size, item.mime, repository.state.value.cloudIdentity?.token, item.senderName == null)
             item = change(id, epoch, notify) { it.copy(uploadId = session.id, uploadToken = session.upload_token, partSize = session.part_size, nextPart = 0) }
         }
         val total = FileRules.parts(item.size, item.partSize)
@@ -183,8 +183,11 @@ class TransferEngine(
                     val metadata = replaySafe { api.head(result.value.share.token) }
                     if (metadata.size != item.size || metadata.sha256 != item.sha256) throw TransferFailure("HASH_MISMATCH", "File verification failed. The share link was not added to your library.")
                     change(id, epoch, notify) { it.copy(status = TransferStatus.COMPLETE, shareToken = result.value.share.token, shareUrl = result.value.share.url,
-                        uploadToken = null, uploadId = null, cacheReady = false, cachedBytes = 0, etag = metadata.etag, error = null, errorCode = null) }
+                        shortUrl = result.value.share.short_url, fileId = result.value.file.id, cacheReady = false, cachedBytes = 0, etag = metadata.etag, error = null, errorCode = null,
+                        uploadId = if (repository.state.value.cloudIdentity == null && it.batchId == null) null else it.uploadId,
+                        uploadToken = if (repository.state.value.cloudIdentity == null && it.batchId == null) null else it.uploadToken) }
                     runCatching { cache.delete(id) }
+                    CloudPublishing.sync(repository, api)
                     return
                 }
             }
@@ -214,10 +217,11 @@ class TransferEngine(
                 row(id, epoch)
                 val start = item.cachedBytes
                 val end = minOf(start + DOWNLOAD_RANGE_BYTES - 1, metadata.size - 1)
-                val bytes = replaySafe { row(id, epoch); api.range(token, metadata, start, end) }
+                val bytes = replaySafe { row(id, epoch); api.range(token, metadata, start, end) { progress(id, epoch, start + it, notify) } }
                 try {
                     row(id, epoch)
                     index = cache.append(id, bytes, index); digest.update(bytes)
+                    progress(id, epoch, end + 1, notify)
                     item = change(id, epoch, notify) { it.copy(cachedBytes = end + 1, progressBytes = end + 1) }
                 } finally { bytes.fill(0) }
             }

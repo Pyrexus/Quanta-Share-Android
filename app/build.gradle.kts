@@ -20,11 +20,11 @@ android {
         applicationId = "app.quantashare.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
-        buildConfigField("String", "API_ORIGIN", "\"https://tgstore.100coldice.workers.dev\"")
+        buildConfigField("String", "API_ORIGIN", "\"https://quanta-share.100coldice.workers.dev\"")
     }
     signingConfigs {
         if (signingValue("QS_KEYSTORE_FILE") != null) {

@@ -8,6 +8,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import app.quantashare.android.QuantaApplication
 import app.quantashare.android.data.Preferences
+import app.quantashare.android.data.CloudIdentity
 import app.quantashare.android.data.SelectedFile
 import app.quantashare.android.data.ServiceStatus
 import app.quantashare.android.data.TransferRecord
@@ -15,6 +16,9 @@ import app.quantashare.android.network.ApiException
 import app.quantashare.android.network.SharedFile
 import app.quantashare.android.util.FileRules
 import app.quantashare.android.util.MAX_SAFE_BYTES
+import app.quantashare.android.transfer.CloudPublishing
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,6 +47,9 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     val messages = notices.asSharedFlow()
     private var inspection: Job? = null
     private var statusCheck: Job? = null
+    private var cloudCheck: Job? = null
+    private val identityLock = Mutex()
+    private var submitting = false
     private val pickerRestored = CompletableDeferred<Unit>()
     private var pendingSave: PendingSave? = null
     var hasHandledLaunchIntent = false
@@ -100,9 +107,15 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         else graph.repository.preferences(transform)
     }
     fun upload(files: List<SelectedFile>) = guarded {
-        val count = graph.transfers.upload(files)
-        mutable.update { it.copy(incomingFiles = emptyList(), route = "TRANSFERS") }
-        notice("$count file${if (count == 1) "" else "s"} added to transfers.")
+        if (submitting) return@guarded
+        submitting = true
+        try {
+            if (files.size > 100 && graph.repository.state.value.preferences.batchUpload) { notice("A batch can contain up to 100 files. Select fewer files or turn off Batch upload."); return@guarded }
+            ensureIdentity()
+            val count = graph.transfers.upload(files, mutable.value.cloudFolderId)
+            mutable.update { it.copy(incomingFiles = emptyList(), route = "TRANSFERS") }
+            notice("$count file${if (count == 1) "" else "s"} added to transfers.")
+        } finally { submitting = false }
     }
     suspend fun selected(uris: List<Uri>): List<SelectedFile> = withContext(Dispatchers.IO) {
         uris.distinct().filter { it.scheme == "content" }.map { uri ->
@@ -128,7 +141,7 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         inspection?.cancel()
         val normalized = graph.api.urls.normalizeIncomingShare(input) ?: input.take(2048)
         mutable.update { it.copy(receive = ReceiveState(open = true, input = normalized), incomingFiles = emptyList()) }
-        if (graph.api.urls.parseShare(normalized) != null) inspectLink()
+        if (graph.api.urls.isShareLink(normalized)) inspectLink()
     }
     fun editReceive(input: String) {
         inspection?.cancel()
@@ -136,13 +149,20 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     }
     fun inspectLink() {
         inspection?.cancel()
-        val token = graph.api.urls.normalizeIncomingShare(mutable.value.receive.input)?.let(graph.api.urls::parseShare)
+        val normalized = graph.api.urls.normalizeIncomingShare(mutable.value.receive.input)
+        val collectionToken = normalized?.let(graph.api.urls::parseCollection)
+        val token = collectionToken ?: normalized?.let(graph.api.urls::parseShare)
         if (token == null) { mutable.update { it.copy(receive = it.receive.copy(error = "Use a full Quanta Share link. Other links can’t be opened here.")) }; return }
-        mutable.update { it.copy(receive = it.receive.copy(input = graph.api.urls.shareUrl(token), loading = true, error = null, file = null)) }
+        mutable.update { it.copy(receive = it.receive.copy(input = normalized.orEmpty(), loading = true, error = null, file = null, collection = null)) }
         inspection = viewModelScope.launch {
             try {
-                val file = graph.api.share(token).let { it.copy(name = FileRules.name(it.name), mime = FileRules.mime(it.mime)) }
-                mutable.update { it.copy(receive = it.receive.copy(loading = false, file = file, token = token)) }
+                if (collectionToken != null) {
+                    val collection = graph.api.collection(collectionToken)
+                    mutable.update { it.copy(receive = it.receive.copy(loading = false, collection = collection, token = token)) }
+                } else {
+                    val file = graph.api.share(token).let { it.copy(name = FileRules.name(it.name), mime = FileRules.mime(it.mime)) }
+                    mutable.update { it.copy(receive = it.receive.copy(loading = false, file = file, token = token)) }
+                }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (error: Exception) { mutable.update { it.copy(receive = it.receive.copy(loading = false, error = if (error is ApiException) error.message else "The link could not be checked. Try again when you’re connected.")) } }
         }
@@ -162,4 +182,50 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     fun reset() = guarded { graph.transfers.resetLocal(); notice("Local history cleared.") }
     fun routeConsumed() { mutable.update { it.copy(route = null) } }
     fun openTransfers() { mutable.update { it.copy(route = "TRANSFERS") } }
+    private suspend fun ensureIdentity(): CloudIdentity = identityLock.withLock {
+        graph.repository.awaitLoaded()
+        graph.repository.state.value.cloudIdentity ?: graph.api.createProfile().let { created ->
+            var profile = created.profile
+            val name = graph.repository.state.value.preferences.displayName
+            if (name.isNotBlank()) profile = graph.api.updateProfile(created.token, name)
+            CloudIdentity(created.token, profile.id, profile.name).also { graph.repository.cloudIdentity(it) }
+        }
+    }
+    fun refreshCloud() {
+        cloudCheck?.cancel()
+        mutable.update { it.copy(cloudLoading = true, cloudError = null) }
+        cloudCheck = viewModelScope.launch {
+            try {
+                val identity = ensureIdentity()
+                CloudPublishing.sync(graph.repository, graph.api)
+                val folder = mutable.value.cloudFolderId
+                var listing = graph.api.cloud(identity.token, folder)
+                val files = listing.files.toMutableList()
+                val folders = listing.folders
+                var pages = 0
+                while (listing.next_cursor != null && ++pages < 100) {
+                    listing = graph.api.cloud(identity.token, folder, listing.next_cursor)
+                    files.addAll(listing.files)
+                }
+                mutable.update { it.copy(cloud = listing.copy(files = files.distinctBy { file -> file.id }, folders = folders), cloudLoading = false) }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { mutable.update { it.copy(cloudLoading = false, cloudError = "Quanta Cloud could not sync. Your uploaded files are safe; reconnect and refresh.") } }
+        }
+    }
+    fun browseCloud(id: String?, name: String) { mutable.update { it.copy(cloudFolderId = id, cloudFolderName = name, cloud = app.quantashare.android.network.CloudListing()) }; refreshCloud() }
+    fun createFolder(name: String) = guarded { val identity = ensureIdentity(); graph.api.createFolder(identity.token, name, mutable.value.cloudFolderId); refreshCloud() }
+    fun renameCloud(id: String, name: String) = guarded { graph.api.renameCloud(ensureIdentity().token, id, name); refreshCloud() }
+    fun moveCloud(id: String, folderId: String?) = guarded { graph.api.moveCloud(ensureIdentity().token, id, folderId); refreshCloud(); notice("File moved.") }
+    fun removeCloud(id: String) = guarded { graph.api.removeCloud(ensureIdentity().token, id); refreshCloud(); notice("Removed from Quanta Cloud.") }
+    fun saveProfile(name: String) = guarded {
+        val identity = ensureIdentity(); val profile = graph.api.updateProfile(identity.token, name)
+        graph.repository.cloudIdentity(identity.copy(name = profile.name)); graph.repository.preferences { it.copy(displayName = profile.name) }
+        notice("Profile saved.")
+    }
+    fun restoreProfile(token: String) = guarded {
+        graph.api.urls.profileToken(token.trim())
+        val profile = graph.api.profile(token.trim())
+        graph.repository.cloudIdentity(CloudIdentity(token.trim(), profile.id, profile.name)); graph.repository.preferences { it.copy(displayName = profile.name) }
+        browseCloud(null, "My Cloud"); notice("Your Quanta Cloud is connected.")
+    }
 }

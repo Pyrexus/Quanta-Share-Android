@@ -126,6 +126,38 @@ class QuantaApiTest {
         val untrusted = QuantaApi(api.urls)
         assertTrue(runCatching { untrusted.config() }.exceptionOrNull() is IOException)
     }
+    @Test fun createsAndUpdatesProfileWithOnlyItsOwnRecoveryCapability() = runBlocking {
+        reply("""{"token":"$token","profile":{"id":"$id","name":"","created_at":1}}""", 201)
+        assertEquals(token, api.createProfile().token)
+        assertNull(server.takeRequest().getHeader("Authorization"))
+        reply("""{"id":"$id","name":"Ayush","created_at":1}""")
+        assertEquals("Ayush", api.updateProfile(token, " Ayush ").name)
+        val update = server.takeRequest()
+        assertEquals("Bearer $token", update.getHeader("Authorization")); assertEquals("PATCH", update.method)
+        assertEquals("Ayush", Json.parseToJsonElement(update.body.readUtf8()).jsonObject["name"]?.jsonPrimitive?.content)
+        reply("""{"id":"$id","upload_token":"$token","part_size":8388608,"total_parts":1}""", 201)
+        api.initialize("image.png", 5, "image/png", token, anonymous = false)
+        val upload = server.takeRequest()
+        val body = Json.parseToJsonElement(upload.body.readUtf8()).jsonObject
+        assertEquals(token, body["profile_token"]?.jsonPrimitive?.content)
+        assertEquals("false", body["anonymous"]?.jsonPrimitive?.content)
+        assertNull(upload.getHeader("Authorization"))
+    }
+    @Test fun validatesCollectionLinksAndUsesReplayIdentityWithoutSharingRecoveryKey() = runBlocking {
+        val short = "q".repeat(22)
+        val share = """{"token":"$token","url":"${api.urls.shareUrl(token)}","short_url":"${api.urls.shareUrl(short)}","download_url":"${api.urls.downloadUrl(token)}","preview_url":"${api.urls.previewUrl(token)}"}"""
+        reply("""{"token":"$token","url":"${api.urls.collectionUrl(token)}","short_url":"${api.urls.collectionUrl(short)}","name":"Trip","sender_name":"Ayush","files":[{"id":"$id","name":"image.png","size":5,"mime":"image/png","share":$share}]}""")
+        val value = api.createCollection(token, listOf(UploadCapability(id, token)), "Trip", false, id)
+        assertEquals(api.urls.collectionUrl(short), value.short_url)
+        val request = server.takeRequest()
+        assertEquals("Bearer $token", request.getHeader("Authorization"))
+        assertEquals(id, Json.parseToJsonElement(request.body.readUtf8()).jsonObject["request_id"]?.jsonPrimitive?.content)
+        reply("""{"token":"$short","url":"${api.urls.collectionUrl(short)}","name":"Trip","files":[{"name":"image.png","size":5,"mime":"image/png","share":$share}]}""")
+        assertEquals(short, api.collection(short).token)
+        assertNull(server.takeRequest().getHeader("Authorization"))
+        reply("""{"token":"$token","url":"${api.urls.collectionUrl(token)}","short_url":"https://evil.test/c/$short","name":"Trip","files":[]}""")
+        assertTrue(runCatching { api.collection(token) }.exceptionOrNull() is ProtocolException)
+    }
     @Test fun cancellingARequestCancelsItsSocketPromptly() = runBlocking {
         server.enqueue(MockResponse().setBodyDelay(2, TimeUnit.SECONDS).setBody("{\"data\":{}}"))
         assertTrue(runCatching { withTimeout(500) { api.config() } }.exceptionOrNull() is TimeoutCancellationException)

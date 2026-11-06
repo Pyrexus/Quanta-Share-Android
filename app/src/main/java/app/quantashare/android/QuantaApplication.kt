@@ -22,7 +22,11 @@ class QuantaApplication : Application(), Configuration.Provider {
     val graph: AppGraph by lazy { AppGraph(this) }
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().setMinimumLoggingLevel(Log.ERROR).setJobSchedulerJobIdRange(1_500_000_000, 1_500_010_000).build()
-    override fun onCreate() { super.onCreate(); graph.notifications.createChannel() }
+    override fun onCreate() {
+        super.onCreate()
+        cacheDir.listFiles()?.filter { it.isFile && it.name.startsWith("quanta-preview-") }?.forEach { it.delete() }
+        graph.notifications.createChannel()
+    }
 }
 
 class AppGraph(application: Application) {

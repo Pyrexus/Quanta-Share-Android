@@ -40,7 +40,8 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
                     val plain = cipher.decrypt(path.readBytes(), "quanta:history:v1")
                     try {
                         val loaded = json.decodeFromString<AppState>(plain.toString(Charsets.UTF_8))
-                        mutable.value = loaded.copy(records = loaded.records.map {
+                        mutable.value = loaded.copy(preferences = loaded.preferences.copy(protectScreens = false, reduceMotion = false), records = loaded.records.map { legacy ->
+                            val it = legacy.copy(shareUrl = legacy.shareUrl?.replace("tgstore.100coldice.workers.dev", "quanta-share.100coldice.workers.dev"))
                             when {
                                 it.status == TransferStatus.CANCELLING -> it.copy(status = TransferStatus.PAUSED,
                                     error = "Cancellation was interrupted. Cancel again to confirm cleanup, or resume when you are ready.", errorCode = "CANCEL_UNCONFIRMED")
@@ -75,15 +76,30 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
         awaitLoaded()
         var result: TransferRecord? = null
         val next = mutable.value.let { value -> value.copy(records = value.records.map { old ->
-            if (old.id == id && (epoch == null || old.epoch == epoch)) transform(old).also { result = it } else old
+            if (old.id == id && (epoch == null || old.epoch == epoch)) transform(old).let { transformed ->
+                if (transformed.status != old.status || transformed.epoch != old.epoch) transformed.copy(bytesPerSecond = 0, sampleAt = 0, sampleBytes = transformed.progressBytes) else transformed
+            }.also { result = it } else old
         }) }
         if (result != null) { save(next); mutable.value = next }
         result
     }
     fun progress(id: String, epoch: Long, bytes: Long) {
+        val now = System.nanoTime() / 1_000_000
         mutable.update { value -> value.copy(records = value.records.map {
-            if (it.id == id && it.epoch == epoch && it.status.running) it.copy(progressBytes = bytes.coerceAtLeast(0)) else it
+            if (it.id == id && it.epoch == epoch && it.status.running) {
+                val elapsed = now - it.sampleAt
+                val reset = it.sampleAt == 0L || bytes < it.sampleBytes || elapsed > 15_000
+                val sample = elapsed >= 500 && !reset
+                val measured = if (sample) ((bytes - it.sampleBytes).coerceAtLeast(0) * 1000 / elapsed.coerceAtLeast(1)) else 0L
+                it.copy(progressBytes = bytes.coerceAtLeast(0), bytesPerSecond = if (reset) 0 else if (sample) {
+                    if (it.bytesPerSecond == 0L) measured else (it.bytesPerSecond * 2 + measured) / 3
+                } else it.bytesPerSecond, sampleAt = if (reset || sample) now else it.sampleAt, sampleBytes = if (reset || sample) bytes else it.sampleBytes)
+            } else it
         }) }
+    }
+    suspend fun cloudIdentity(identity: CloudIdentity?) = mutex.withLock {
+        awaitLoaded(); val next = mutable.value.copy(cloudIdentity = identity)
+        save(next); mutable.value = next
     }
     suspend fun preferences(transform: (Preferences) -> Preferences) = mutex.withLock {
         awaitLoaded(); val next = mutable.value.copy(preferences = transform(mutable.value.preferences))
@@ -96,6 +112,6 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
     }
     suspend fun reset(keepPreferences: Boolean = false) = mutex.withLock {
         awaitLoaded(); loadError.value = null
-        val next = AppState(preferences = if (keepPreferences) mutable.value.preferences else Preferences()); save(next); mutable.value = next
+        val next = AppState(preferences = if (keepPreferences) mutable.value.preferences else Preferences(), cloudIdentity = if (keepPreferences) mutable.value.cloudIdentity else null); save(next); mutable.value = next
     }
 }

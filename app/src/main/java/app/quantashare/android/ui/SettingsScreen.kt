@@ -21,11 +21,17 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -35,15 +41,40 @@ import androidx.compose.ui.unit.dp
 import app.quantashare.android.BuildConfig
 import app.quantashare.android.data.AppTheme
 import app.quantashare.android.data.Preferences
+import app.quantashare.android.data.CloudIdentity
 
-@Composable fun SettingsScreen(preferences: Preferences, actions: AppActions, canLock: Boolean, canClear: Boolean, info: (String) -> Unit, reset: () -> Unit) {
+@Composable fun SettingsScreen(preferences: Preferences, actions: AppActions, canLock: Boolean, canClear: Boolean, info: (String) -> Unit, reset: () -> Unit, identity: CloudIdentity? = null) {
     val colors = MaterialTheme.colorScheme
+    var name by rememberSaveable(identity?.id, identity?.name) { mutableStateOf(identity?.name ?: preferences.displayName) }
+    var recoveryOpen by rememberSaveable { mutableStateOf(false) }
+    var recovery by rememberSaveable { mutableStateOf("") }
     LazyColumn(contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Eyebrow("A SPACE THAT FEELS LIKE YOU", QuantaIcons.Settings)
-                Text("Make it yours.", style = MaterialTheme.typography.headlineLarge)
-                Text("A few thoughtful settings. No profile to manage.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Eyebrow("YOUR SPACE IN QUANTA CLOUD", QuantaIcons.Profile)
+                Text(identity?.name?.takeIf { it.isNotBlank() }?.let { "Hi, $it." } ?: "Make it yours.", style = MaterialTheme.typography.headlineLarge)
+                Text("Your preferences, your sharing style, your Quanta Cloud.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                OutlinedTextField(name, { name = it.take(80) }, Modifier.fillMaxWidth().testTag("profile.name"), label = { Text("Your name") },
+                    placeholder = { Text("How should we call you?") }, singleLine = true, shape = RoundedCornerShape(18.dp), leadingIcon = { Icon(QuantaIcons.Profile, null) })
+                Button({ actions.saveProfile(name) }, Modifier.fillMaxWidth().testTag("profile.save")) { Text("Save profile") }
+                SettingsGroup {
+                    SettingSwitch("Share with my name", "Show your name on new links. Turn off to share anonymously.", QuantaIcons.Profile, preferences.shareWithName, { value -> actions.preferences { it.copy(shareWithName = value) } }, tag = "profile.shareName")
+                    HorizontalDivider(color = colors.outlineVariant)
+                    SettingSwitch("Save uploads to Cloud", "Keep files in your personal cloud for easy access later.", QuantaIcons.Cloud, preferences.saveToCloud, { value -> actions.preferences { it.copy(saveToCloud = value) } }, tag = "profile.saveCloud")
+                }
+                SettingsGroup { SettingLink("Connect your Cloud on another device", "Use your private recovery key in the app or on the web.", QuantaIcons.Lock, { recoveryOpen = !recoveryOpen }) }
+                if (recoveryOpen) {
+                    NoticeCard("Your recovery key opens your entire Quanta Cloud. Keep it private and save it somewhere safe.")
+                    identity?.let {
+                        TextButton({ actions.copyRecovery(it.token) }, Modifier.fillMaxWidth()) { Icon(QuantaIcons.Copy, null, Modifier.size(17.dp)); Spacer(Modifier.size(8.dp)); Text("Copy my recovery key") }
+                    }
+                    OutlinedTextField(recovery, { recovery = it.trim().take(43) }, Modifier.fillMaxWidth(), label = { Text("Recovery key from another device") }, singleLine = true, shape = RoundedCornerShape(18.dp))
+                    TextButton({ actions.restoreProfile(recovery); recovery = "" }, Modifier.fillMaxWidth(), enabled = recovery.length == 43) { Text("Connect existing Cloud") }
+                }
             }
         }
         item {
@@ -67,8 +98,6 @@ import app.quantashare.android.data.Preferences
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 SectionTitle("A little more peace of mind")
                 SettingsGroup {
-                    SettingSwitch("Screen privacy", if (preferences.appLock) "Always on while App lock is enabled." else "Hide the app in screenshots and Recents.", QuantaIcons.Shield, preferences.protectScreens || preferences.appLock, { value -> actions.preferences { it.copy(protectScreens = value) } }, enabled = !preferences.appLock, tag = "settings.screenPrivacy")
-                    HorizontalDivider(color = colors.outlineVariant)
                     SettingSwitch("App lock", if (canLock) "Unlock with biometrics or your device screen lock." else "Set a device screen lock to enable this.", QuantaIcons.Lock, preferences.appLock, actions.appLock, enabled = canLock || preferences.appLock, tag = "settings.appLock")
                 }
             }
@@ -79,7 +108,9 @@ import app.quantashare.android.data.Preferences
                 SettingsGroup {
                     SettingSwitch("Unmetered network only", "Wait for Wi-Fi or another unmetered connection.", QuantaIcons.Wifi, preferences.wifiOnly, { value -> actions.preferences { it.copy(wifiOnly = value) } }, tag = "settings.wifi")
                     HorizontalDivider(color = colors.outlineVariant)
-                    SettingSwitch("Reduce motion", "Keep things calm with instant transitions.", QuantaIcons.Motion, preferences.reduceMotion, { value -> actions.preferences { it.copy(reduceMotion = value) } }, tag = "settings.reduceMotion")
+                    SettingSwitch("One link for a batch", "Group selected files into a swipeable collection.", QuantaIcons.Library, preferences.batchUpload, { value -> actions.preferences { it.copy(batchUpload = value) } }, tag = "settings.batch")
+                    HorizontalDivider(color = colors.outlineVariant)
+                    SettingSwitch("Short links", "Use a compact Quanta link when sharing.", QuantaIcons.Link, preferences.shortUrls, { value -> actions.preferences { it.copy(shortUrls = value) } }, tag = "settings.shortUrls")
                 }
             }
         }
