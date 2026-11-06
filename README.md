@@ -22,12 +22,12 @@ Native file sharing and your personal Quanta Cloud. Pick files, share one link, 
 - **Batch sharing** — one compact link for selected files, with a swipeable media collection.
 - **Resumable transfers** — real progress, upload/download speed, time remaining, pause, resume, retry, and cancellation recovery.
 - **Verified downloads** — SHA-256 checks before files are saved to your chosen folder.
-- **Quanta Cloud** — a personal server-backed library, folders, search, media filters, usage statistics, rename, move, and downloads across devices using a private recovery key.
+- **Quanta Cloud** — sign in with Google to restore your library across devices, with folders, search, media filters, usage statistics, rename, move, and downloads.
 - **Native previews** — images with pinch and pan, animated GIFs, video, audio, multipage PDFs, text, and information for other files.
-- **Personal sharing** — set a profile name or share anonymously; settings live in Profile.
+- **Personal sharing** — use your Google name and photo, or share files anonymously; account settings live in Profile.
 - **Beautiful QR sharing** — export a styled PNG with the Quanta logo.
 - **Material 3** — Sora + Inter, smooth motion, clear light mode, and true OLED black.
-- **Privacy controls** — encrypted recovery keys, local history, and transfer copies, with optional biometric/device lock. Screenshots are available.
+- **Privacy controls** — encrypted cloud sessions, local history, and transfer copies, with optional biometric/device lock. Screenshots are available.
 - **Thoughtful defaults** — smooth motion and unmetered-network options; no ads or analytics SDKs.
 
 ## Screenshots
@@ -64,7 +64,7 @@ Published links have **no scheduled expiry**. Anyone with a link or QR code can 
 
 Every push builds an APK and runs automated checks. Trusted pushes to `main` also build signed release APKs and app bundles. Use **GitHub Releases** for the installable app; development artifacts are retained for 30 days.
 
-[Build & signing](docs/BUILD.md) · [API guide](docs/API.md) · [Security](SECURITY.md) · [Licenses](docs/THIRD_PARTY_NOTICES.md)
+[Build & signing](docs/BUILD.md) · [Firebase setup](docs/FIREBASE.md) · [API guide](docs/API.md) · [Security](SECURITY.md) · [Licenses](docs/THIRD_PARTY_NOTICES.md)
 
 For help, use **Profile → Support & report misuse** or [GitHub Issues](https://github.com/Pyrexus/Quanta-Share-Android/issues). Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
