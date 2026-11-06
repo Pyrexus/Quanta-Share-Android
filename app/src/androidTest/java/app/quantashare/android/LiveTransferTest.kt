@@ -14,6 +14,7 @@ import app.quantashare.android.data.TransferStatus
 import app.quantashare.android.transfer.hex
 import java.io.File
 import java.security.MessageDigest
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -32,7 +33,9 @@ class LiveTransferTest {
         runBlocking { graph.repository.awaitLoaded(); graph.repository.reset(); graph.repository.preferences { it.copy(theme = AppTheme.LIGHT, protectScreens = false, reduceMotion = true) } }
         val root = File(context.filesDir, "qa").apply { mkdirs() }
         File(root, "live-result.json").delete()
-        val source = File(root, "quanta-android-validation.bin")
+        val source = File(root, "quanta-android-validation-${UUID.randomUUID()}.bin")
+        val result = File(root, "live-result.json")
+        result.writeText("""{"status":"started","name":"${source.name}"}""")
         val bytes = ByteArray(8 * 1024 * 1024 + 4099) { ((it * 31 + 17) % 251).toByte() }
         source.writeBytes(bytes)
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes).hex()
@@ -45,7 +48,9 @@ class LiveTransferTest {
         compose.waitUntil(240_000) { graph.repository.state.value.records.any { it.kind == TransferKind.UPLOAD && it.status in setOf(TransferStatus.COMPLETE, TransferStatus.FAILED, TransferStatus.PAUSED) } }
         val uploaded = graph.repository.state.value.records.first { it.kind == TransferKind.UPLOAD }
         check(uploaded.status == TransferStatus.COMPLETE) { "Native upload failed: ${uploaded.errorCode}: ${uploaded.error}" }
-        check(uploaded.sha256 == sha && uploaded.uploadToken == null && !graph.cache.exists(uploaded.id))
+        result.writeText("""{"status":"uploaded","name":"${source.name}","file_id":"${checkNotNull(uploaded.fileId)}","upload_id":"${uploaded.uploadId.orEmpty()}"}""")
+        compose.waitUntil(30_000) { graph.repository.record(uploaded.id)?.let { it.cloudSaved && it.uploadToken == null && !graph.cache.exists(it.id) } == true }
+        check(uploaded.sha256 == sha)
         val token = checkNotNull(uploaded.shareToken)
         val file = runBlocking { graph.api.share(token) }
         val target = File(root, "quanta-android-verified-download.bin").apply { writeBytes(ByteArray(0)) }
@@ -56,7 +61,7 @@ class LiveTransferTest {
         check(downloaded.status == TransferStatus.COMPLETE) { "Native download failed: ${downloaded.errorCode}: ${downloaded.error}" }
         check(target.length() == bytes.size.toLong() && MessageDigest.getInstance("SHA-256").digest(target.readBytes()).hex() == sha)
         check(!graph.cache.exists(downloaded.id))
-        File(root, "live-result.json").writeText("""{"status":"passed","sdk":${Build.VERSION.SDK_INT},"bytes":${bytes.size},"sha256":"$sha","upload_parts":${uploaded.nextPart},"bounded_download":true,"private_cache_cleared":true,"scope":"Real synthetic anonymous upload and download from Android; no admin credentials."}""")
+        result.writeText("""{"status":"passed","name":"${source.name}","file_id":"${uploaded.fileId}","upload_id":"${uploaded.uploadId.orEmpty()}","sdk":${Build.VERSION.SDK_INT},"bytes":${bytes.size},"sha256":"$sha","upload_parts":${uploaded.nextPart},"cloud_saved":true,"bounded_download":true,"private_cache_cleared":true,"scope":"Real synthetic anonymous upload and download from Android; no admin credentials."}""")
         } finally {
             // ActivityScenario matches lifecycle callbacks against its launch intent.
             // MainActivity correctly replaces that intent when accepting a new share.
