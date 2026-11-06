@@ -1,5 +1,5 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@android:color/black" />
+    <background android:drawable="@color/quanta_launcher" />
     <foreground android:drawable="@drawable/ic_quanta" />
     <monochrome android:drawable="@drawable/ic_quanta" />
 </adaptive-icon>
