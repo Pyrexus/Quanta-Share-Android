@@ -120,7 +120,7 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         val current = graph.repository.state.value.preferences
         val next = transform(current)
         if (next.saveToCloud && !current.saveToCloud && graph.accounts.currentUser == null) {
-            openSettings(); notice("Sign in with Google to save uploads to Cloud.")
+            openSettings(); notice("Sign in to save uploads to Cloud.")
         }
         if (next.wifiOnly != current.wifiOnly) graph.transfers.wifiOnly(next.wifiOnly)
         else graph.repository.preferences(transform)
@@ -131,7 +131,7 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         mutable.update { it.copy(incomingSubmitting = true) }
         try {
             if (graph.repository.state.value.preferences.saveToCloud && graph.accounts.currentUser == null) {
-                openSettings(); notice("Sign in with Google before uploading to Cloud."); return@guarded
+                openSettings(); notice("Sign in before uploading to Cloud."); return@guarded
             }
             if (files.size > 100 && graph.repository.state.value.preferences.batchUpload) { notice("A batch can contain up to 100 files. Select fewer files or turn off Batch upload."); return@guarded }
             val identity = ensureIdentity()
@@ -279,12 +279,12 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     fun openSettings() { mutable.update { it.copy(route = "SETTINGS") } }
     fun canChooseFiles(): Boolean {
         if (graph.repository.state.value.preferences.saveToCloud && graph.accounts.currentUser == null) {
-            openSettings(); notice("Sign in with Google before uploading to Cloud."); return false
+            openSettings(); notice("Sign in before uploading to Cloud."); return false
         }
         return true
     }
     fun prepareCloudUpload(openPicker: () -> Unit) = guarded {
-        if (graph.accounts.currentUser == null) { openSettings(); notice("Sign in with Google before uploading to Cloud."); return@guarded }
+        if (graph.accounts.currentUser == null) { openSettings(); notice("Sign in before uploading to Cloud."); return@guarded }
         signedIdentity()
         graph.repository.preferences { it.copy(saveToCloud = true) }
         openPicker()
@@ -299,7 +299,7 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     }
     private suspend fun signedIdentity(): CloudIdentity {
         return graph.accounts.ensureCloudIdentity(graph.repository, graph.api)
-            ?: throw IllegalStateException("Sign in with Google to access Cloud.")
+            ?: throw IllegalStateException("Sign in to access Cloud.")
     }
     fun refreshCloud() {
         cloudCheck?.cancel()
@@ -379,7 +379,7 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
                 catch (_: Exception) { /* An offline session still expires at its original Firebase expiry. */ }
             }
             graph.accounts.signOut(activity)
-            notice("Signed out. Sign in with the same Google account to restore your Cloud.")
+            notice("Signed out. Sign in with the same account to restore your Cloud.")
         } finally {
             graph.accounts.clearSession()
             pendingUploads = null
