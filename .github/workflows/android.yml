@@ -25,14 +25,19 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Configure Firebase when project settings are available
+      - name: Configure and validate Firebase
         if: github.event_name != 'pull_request'
         env:
           QS_FIREBASE_ANDROID_JSON: ${{ secrets.QS_FIREBASE_ANDROID_JSON }}
         run: |
+          if [ "$GITHUB_REF" = 'refs/heads/main' ] && [ -z "$QS_FIREBASE_ANDROID_JSON" ]; then
+            echo '::error::Main builds require QS_FIREBASE_ANDROID_JSON for Google sign-in.'
+            exit 1
+          fi
           if [ -n "$QS_FIREBASE_ANDROID_JSON" ]; then
             umask 077
             printf '%s' "$QS_FIREBASE_ANDROID_JSON" > app/google-services.json
+            node scripts/verify-firebase.mjs app/google-services.json
           fi
       - name: Install Android platform
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
@@ -57,6 +62,9 @@ jobs:
       - name: Verify release APK signature
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk'
+      - name: Verify Google sign-in configuration in release APK
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: node scripts/verify-firebase.mjs app/google-services.json --apk app/build/outputs/apk/release/app-release.apk --aapt2 "$ANDROID_HOME/build-tools/36.0.0/aapt2"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: quanta-share-debug-apk-${{ github.run_number }}
@@ -93,14 +101,19 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Configure Firebase when project settings are available
+      - name: Configure and validate Firebase
         if: github.event_name != 'pull_request'
         env:
           QS_FIREBASE_ANDROID_JSON: ${{ secrets.QS_FIREBASE_ANDROID_JSON }}
         run: |
+          if [ "$GITHUB_REF" = 'refs/heads/main' ] && [ -z "$QS_FIREBASE_ANDROID_JSON" ]; then
+            echo '::error::Main builds require QS_FIREBASE_ANDROID_JSON for Google sign-in.'
+            exit 1
+          fi
           if [ -n "$QS_FIREBASE_ANDROID_JSON" ]; then
             umask 077
             printf '%s' "$QS_FIREBASE_ANDROID_JSON" > app/google-services.json
+            node scripts/verify-firebase.mjs app/google-services.json
           fi
       - name: Make space for Android emulator
         run: |

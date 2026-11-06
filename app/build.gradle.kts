@@ -7,8 +7,10 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Unconfigured development/CI builds still work; cloud sign-in explains the missing setup.
-if (file("google-services.json").exists() || file("src/debug/google-services.json").exists() || file("src/release/google-services.json").exists()) {
+// Unconfigured development/PR builds still compile; production CI requires Firebase.
+val hasFirebaseConfiguration = file("google-services.json").exists() ||
+    file("src/debug/google-services.json").exists() || file("src/release/google-services.json").exists()
+if (hasFirebaseConfiguration) {
     apply(plugin = "com.google.gms.google-services")
 }
 
@@ -25,11 +27,14 @@ android {
         applicationId = "app.quantashare.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.2.1"
+        versionCode = 5
+        versionName = "1.2.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         buildConfigField("String", "API_ORIGIN", "\"https://quanta-share.100coldice.workers.dev\"")
+        if (!hasFirebaseConfiguration) {
+            resValue("string", "default_web_client_id", "")
+        }
     }
     signingConfigs {
         if (signingValue("QS_KEYSTORE_FILE") != null) {
@@ -54,7 +59,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true; buildConfig = true }
+    buildFeatures { compose = true; buildConfig = true; resValues = true }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     testOptions { unitTests.isReturnDefaultValues = true }
     lint {

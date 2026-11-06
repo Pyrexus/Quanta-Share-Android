@@ -40,7 +40,7 @@ The script passes secrets directly through GitHub CLI stdin without logging them
 
 The separate device job runs native UI and protection tests on an API 36 emulator. Manually dispatch the workflow with `live_api` enabled to run the synthetic production transfer test as well. Routine pushes do not upload files to the live service.
 
-Google sign-in requires the Firebase project configuration described in [Firebase setup](FIREBASE.md). Set `QS_FIREBASE_ANDROID_JSON` to the combined release/debug `google-services.json` content in GitHub Actions secrets. Unconfigured builds compile and explain the missing sign-in setup; authenticated Cloud remains locked until configured. Google login and account restoration need a real account after the configured backend is deployed.
+Google sign-in requires the Firebase project configuration described in [Firebase setup](FIREBASE.md). Set `QS_FIREBASE_ANDROID_JSON` to the combined release/debug `google-services.json` content in GitHub Actions secrets. Trusted `main` builds require and validate this configuration. Before publishing build artifacts, CI checks the optimized release APK for the matching Google OAuth client ID and Firebase settings. Unconfigured development and pull-request builds compile with sign-in disabled. Google login and account restoration need a real account after the configured backend is deployed.
 
 ## Native device checks
 

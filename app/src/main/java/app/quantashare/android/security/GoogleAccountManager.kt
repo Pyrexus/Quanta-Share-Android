@@ -7,6 +7,7 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import app.quantashare.android.R
 import app.quantashare.android.data.CloudIdentity
 import app.quantashare.android.data.TransferRepository
 import app.quantashare.android.network.QuantaApi
@@ -37,8 +38,8 @@ class GoogleAccountManager(private val context: Context) {
     val configured: Boolean get() = firebase != null && webClientId() != null
 
     private fun webClientId(): String? {
-        val resource = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
-        return if (resource == 0) null else context.getString(resource).takeIf { it.endsWith(".apps.googleusercontent.com") }
+        // A direct resource reference keeps the OAuth client in optimized release APKs.
+        return context.getString(R.string.default_web_client_id).takeIf { it.endsWith(".apps.googleusercontent.com") }
     }
 
     suspend fun signIn(activity: Activity): FirebaseUser {
