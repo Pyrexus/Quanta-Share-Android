@@ -32,6 +32,11 @@ class UrlPolicyTest {
         assertNull(policy.parseShare(policy.collectionUrl(token)))
         assertThrows(IllegalArgumentException::class.java) { policy.profileToken(short) }
         assertNull(policy.parseCollection("https://evil.test/c/$token"))
+        val compact = "aB39Zx07"
+        assertEquals(compact, policy.parseShare(policy.shareUrl(compact)))
+        assertEquals(compact, policy.parseCollection(policy.collectionUrl(compact)))
+        assertThrows(IllegalArgumentException::class.java) { policy.profileToken(compact) }
+        assertThrows(IllegalArgumentException::class.java) { policy.token("aB39_x07") }
     }
     @Test fun directDownloadsNormalizeWithoutAcceptingOtherPathsOrOrigins() {
         assertEquals(policy.shareUrl(token), policy.normalizeIncomingShare(policy.downloadUrl(token).toString()))

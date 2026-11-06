@@ -18,7 +18,7 @@ class UrlPolicy(origin: String) {
         require(Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}").matches(it)) { "Invalid upload identifier" }
     }
     fun token(token: String): String = token.also {
-        require(Regex("(?:[A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{22})").matches(it)) { "Invalid share capability" }
+        require(Regex("(?:[A-Za-z0-9]{8}|[A-Za-z0-9_-]{43}|[A-Za-z0-9_-]{22})").matches(it)) { "Invalid share capability" }
     }
     fun profileToken(value: String): String = value.also { require(Regex("[A-Za-z0-9_-]{43}").matches(it)) }
     fun shareUrl(token: String): String = endpoint("s", token(token)).toString()

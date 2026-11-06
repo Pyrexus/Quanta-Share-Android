@@ -5,6 +5,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,8 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
     private val mutableReady = MutableStateFlow(false)
     val ready: StateFlow<Boolean> = mutableReady.asStateFlow()
     private val path = File(root, "history.vault")
+    private data class Meter(val epoch: Long, val status: TransferStatus, val sampler: TransferSpeedSampler)
+    private val meters = ConcurrentHashMap<String, Meter>()
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -41,7 +44,9 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
                     try {
                         val loaded = json.decodeFromString<AppState>(plain.toString(Charsets.UTF_8))
                         mutable.value = loaded.copy(preferences = loaded.preferences.copy(protectScreens = false, reduceMotion = false), records = loaded.records.map { legacy ->
-                            val it = legacy.copy(shareUrl = legacy.shareUrl?.replace("tgstore.100coldice.workers.dev", "quanta-share.100coldice.workers.dev"))
+                            val it = legacy.copy(shareUrl = legacy.shareUrl?.replace("tgstore.100coldice.workers.dev", "quanta-share.100coldice.workers.dev"),
+                                cloudProfileId = legacy.cloudProfileId ?: loaded.cloudIdentity?.id,
+                                bytesPerSecond = 0, sampleAt = 0)
                             when {
                                 it.status == TransferStatus.CANCELLING -> it.copy(status = TransferStatus.PAUSED,
                                     error = "Cancellation was interrupted. Cancel again to confirm cleanup, or resume when you are ready.", errorCode = "CANCEL_UNCONFIRMED")
@@ -57,6 +62,12 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
     }
     suspend fun awaitLoaded() { initialized.await() }
     fun record(id: String): TransferRecord? = state.value.records.find { it.id == id }
+    /** Local URIs are hints only. Callers must validate readability and fall back to the cloud. */
+    fun localSource(token: String, fileId: String? = null): String? = state.value.records.asSequence()
+        .filter { it.status == TransferStatus.COMPLETE && (it.shareToken == token ||
+            it.shortUrl?.substringAfterLast('/') == token || fileId != null && it.fileId == fileId) }
+        .mapNotNull { if (it.kind == TransferKind.DOWNLOAD) it.destinationUri else it.localUri }
+        .firstOrNull()
     private fun save(value: AppState) {
         check(loadError.value == null) { "Local history needs to be reset" }
         val plain = json.encodeToString(value).toByteArray(Charsets.UTF_8)
@@ -80,25 +91,46 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
                 if (transformed.status != old.status || transformed.epoch != old.epoch) transformed.copy(bytesPerSecond = 0, sampleAt = 0, sampleBytes = transformed.progressBytes) else transformed
             }.also { result = it } else old
         }) }
-        if (result != null) { save(next); mutable.value = next }
+        if (result != null) {
+            save(next); mutable.value = next
+            result?.let { row -> meters[row.id]?.takeIf { it.epoch != row.epoch || it.status != row.status }?.let { meters.remove(row.id, it) } }
+        }
         result
     }
     fun progress(id: String, epoch: Long, bytes: Long) {
         val now = System.nanoTime() / 1_000_000
-        mutable.update { value -> value.copy(records = value.records.map {
-            if (it.id == id && it.epoch == epoch && it.status.running) {
-                val elapsed = now - it.sampleAt
-                val reset = it.sampleAt == 0L || bytes < it.sampleBytes || elapsed > 15_000
-                val sample = elapsed >= 500 && !reset
-                val measured = if (sample) ((bytes - it.sampleBytes).coerceAtLeast(0) * 1000 / elapsed.coerceAtLeast(1)) else 0L
-                it.copy(progressBytes = bytes.coerceAtLeast(0), bytesPerSecond = if (reset) 0 else if (sample) {
-                    if (it.bytesPerSecond == 0L) measured else (it.bytesPerSecond * 2 + measured) / 3
-                } else it.bytesPerSecond, sampleAt = if (reset || sample) now else it.sampleAt, sampleBytes = if (reset || sample) bytes else it.sampleBytes)
-            } else it
+        val row = record(id)?.takeIf { it.epoch == epoch && it.status.running } ?: return
+        val meter = meters.compute(id) { _, old ->
+            old?.takeIf { it.epoch == epoch && it.status == row.status }
+                ?: Meter(epoch, row.status, TransferSpeedSampler(row.progressBytes, now))
+        } ?: return
+        meter.sampler.record(bytes.coerceAtLeast(0))
+        publishSample(id, epoch, meter, now)
+    }
+    /** The transfer's timer also samples idle periods so stalls do not keep showing stale speed. */
+    fun sampleProgress(id: String, epoch: Long): TransferRecord? {
+        val row = record(id)?.takeIf { it.epoch == epoch && it.status.running } ?: return null
+        val now = System.nanoTime() / 1_000_000
+        val meter = meters.compute(id) { _, old -> old?.takeIf { it.epoch == epoch && it.status == row.status }
+            ?: Meter(epoch, row.status, TransferSpeedSampler(row.progressBytes, now)) } ?: return row
+        publishSample(id, epoch, meter, now)
+        return record(id)?.takeIf { it.epoch == epoch && it.status.running }
+    }
+    private fun publishSample(id: String, epoch: Long, meter: Meter, now: Long) {
+        val sample = meter.sampler.sample(now) ?: return
+        mutable.update { value -> value.copy(records = value.records.map { row ->
+            if (row.id == id && row.epoch == epoch && row.status == meter.status)
+                row.copy(progressBytes = if (row.size >= 0) minOf(sample.bytes, row.size) else sample.bytes,
+                    bytesPerSecond = sample.bytesPerSecond, sampleAt = sample.at, sampleBytes = sample.bytes)
+            else row
         }) }
     }
     suspend fun cloudIdentity(identity: CloudIdentity?) = mutex.withLock {
         awaitLoaded(); val next = mutable.value.copy(cloudIdentity = identity)
+        save(next); mutable.value = next
+    }
+    suspend fun preserveLegacyToken(token: String?) = mutex.withLock {
+        awaitLoaded(); val next = mutable.value.copy(legacyCloudToken = token)
         save(next); mutable.value = next
     }
     suspend fun preferences(transform: (Preferences) -> Preferences) = mutex.withLock {
@@ -108,10 +140,11 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
     suspend fun remove(id: String) = mutex.withLock {
         awaitLoaded(); require(record(id)?.status?.pending != true)
         val next = mutable.value.copy(records = mutable.value.records.filterNot { row -> row.id == id })
-        save(next); mutable.value = next
+        save(next); mutable.value = next; meters.remove(id)
     }
     suspend fun reset(keepPreferences: Boolean = false) = mutex.withLock {
         awaitLoaded(); loadError.value = null
-        val next = AppState(preferences = if (keepPreferences) mutable.value.preferences else Preferences(), cloudIdentity = if (keepPreferences) mutable.value.cloudIdentity else null); save(next); mutable.value = next
+        val next = AppState(preferences = if (keepPreferences) mutable.value.preferences else Preferences(), cloudIdentity = if (keepPreferences) mutable.value.cloudIdentity else null,
+            legacyCloudToken = if (keepPreferences) mutable.value.legacyCloudToken else null); save(next); mutable.value = next; meters.clear()
     }
 }

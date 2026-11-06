@@ -20,6 +20,26 @@ class TransferRepositoryTest {
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         return VaultCipher { key }
     }
+    @Test fun keepsLocalPreviewHintsAndProfileOwnersEncryptedAcrossRestarts() = runBlocking {
+        val root = Files.createTempDirectory("quanta-local-preview").toFile(); val cipher = cipher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val repository = TransferRepository(root, cipher, scope)
+            val id = UUID.randomUUID().toString()
+            val identity = CloudIdentity("r".repeat(43), UUID.randomUUID().toString(), "Ayush")
+            repository.cloudIdentity(identity)
+            repository.preserveLegacyToken(identity.token)
+            repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "photo.png", status = TransferStatus.COMPLETE,
+                shareToken = "long".repeat(10), shortUrl = "https://files.example/s/aB39Zx07", localUri = "content://private/photo", fileId = "cloud-file")))
+            val restored = TransferRepository(root, cipher, scope); restored.awaitLoaded()
+            assertEquals(identity.id, restored.record(id)?.cloudProfileId)
+            assertEquals(identity.token, restored.state.value.legacyCloudToken)
+            assertEquals("content://private/photo", restored.localSource("aB39Zx07"))
+            assertEquals("content://private/photo", restored.localSource("changed-link", "cloud-file"))
+            assertNull(restored.localSource("unrelated-link"))
+            assertFalse(File(root, "history.vault").readBytes().toString(Charsets.UTF_8).contains("content://private/photo"))
+        } finally { scope.cancel() }
+    }
     @Test fun preservesEncryptedCloudIdentityWhenClearingOnlyDeviceHistory() = runBlocking {
         val root = Files.createTempDirectory("quanta-cloud-identity").toFile(); val cipher = cipher()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

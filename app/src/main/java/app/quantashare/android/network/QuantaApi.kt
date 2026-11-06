@@ -50,8 +50,8 @@ import okio.BufferedSink
 @Serializable data class RemoteShare(val token: String, val url: String, val download_url: String, val short_url: String? = null, val preview_url: String? = null)
 @Serializable data class PublishedFile(val file: RemoteFile, val share: RemoteShare)
 @Serializable data class SharedFile(val name: String, val size: Long, val mime: String, val created_at: Long, val download_url: String, val sender_name: String? = null, val preview_url: String? = null)
-@Serializable data class RemoteProfile(val id: String, val name: String, val created_at: Long)
-@Serializable data class CreatedProfile(val token: String, val profile: RemoteProfile)
+@Serializable data class RemoteProfile(val id: String, val name: String, val created_at: Long, val photo_url: String? = null, val firebase_uid: String? = null)
+@Serializable data class CreatedProfile(val token: String, val profile: RemoteProfile, val expires_at: Long = 0)
 @Serializable data class CloudFile(val id: String, val name: String, val size: Long, val mime: String, val category: String, val folder_id: String? = null, val created_at: Long, val share: RemoteShare)
 @Serializable data class CloudFolder(val id: String, val name: String, val parent_id: String? = null, val created_at: Long)
 @Serializable data class CategoryStats(val category: String, val files: Long, val bytes: Long)
@@ -115,7 +115,7 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null) {
                         if (!result.isActive) return
                         if (!response.isSuccessful) throw apiError(response)
                         val value = read(response)
-                        if (result.isActive) result.resume(value)
+                        if (result.isActive) result.resume(value) else if (value is ByteArray) value.fill(0)
                     } catch (error: Exception) { if (result.isActive) result.resumeWithException(error) }
                 }
             }
@@ -226,12 +226,20 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null) {
     suspend fun createProfile(): CreatedProfile = execute(request("v1", "public", "profiles").post("{}".toRequestBody(mediaJson)).build()) {
         decode<CreatedProfile>(it).also { value -> urls.profileToken(value.token) }
     }
+    @Serializable private data class FirebaseLogin(val id_token: String, val legacy_token: String? = null)
+    suspend fun firebaseAuth(idToken: String, legacyToken: String? = null): CreatedProfile = execute(request("v1", "public", "auth", "firebase")
+        .post(json.encodeToString(FirebaseLogin(idToken, legacyToken)).toRequestBody(mediaJson)).build()) {
+        decode<CreatedProfile>(it).also { value -> urls.profileToken(value.token) }
+    }
+    suspend fun firebaseLogout(token: String) { execute(profileRequest(token, "auth", "logout").post("{}".toRequestBody(mediaJson)).build()) { Unit } }
     private fun profileRequest(token: String, vararg path: String): Request.Builder = request("v1", "public", *path).header("Authorization", "Bearer ${urls.profileToken(token)}")
     suspend fun profile(token: String): RemoteProfile = execute(profileRequest(token, "profile").build()) { decode<RemoteProfile>(it) }
     @Serializable private data class ProfileUpdate(val name: String)
     suspend fun updateProfile(token: String, name: String): RemoteProfile = execute(profileRequest(token, "profile").patch(json.encodeToString(ProfileUpdate(name.trim().take(80))).toRequestBody(mediaJson)).build()) { decode<RemoteProfile>(it) }
-    suspend fun cloud(token: String, folderId: String? = null, cursor: String? = null): CloudListing {
+    suspend fun cloud(token: String, folderId: String? = null, cursor: String? = null, sort: String = "latest"): CloudListing {
+        require(sort in setOf("latest", "oldest", "biggest", "smallest"))
         val url = urls.endpoint("v1", "public", "cloud").newBuilder().addQueryParameter("limit", "100")
+            .addQueryParameter("sort", sort)
         folderId?.let { url.addQueryParameter("folder_id", it) }; cursor?.let { url.addQueryParameter("cursor", it) }
         return execute(profileRequest(token, "cloud").url(url.build()).build()) { decode<CloudListing>(it).also { listing ->
             listing.files.forEach { file -> validateShare(file.share); if (file.size !in 0..MAX_SAFE_BYTES) throw ProtocolException() }

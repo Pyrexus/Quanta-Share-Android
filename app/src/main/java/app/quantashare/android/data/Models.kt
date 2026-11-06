@@ -37,6 +37,8 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val status: TransferStatus = TransferStatus.QUEUED,
     val epoch: Long = 0,
     val sourceUri: String? = null,
+    // The upload snapshot is immutable; this retained picker URI is only a local preview hint.
+    val localUri: String? = null,
     val destinationUri: String? = null,
     val cacheReady: Boolean = false,
     val cachedBytes: Long = 0,
@@ -62,12 +64,13 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val saveToCloud: Boolean = true,
     val cloudSaved: Boolean = false,
     val cloudFolderId: String? = null,
+    val cloudProfileId: String? = null,
     val bytesPerSecond: Long = 0,
     val sampleAt: Long = 0,
     val sampleBytes: Long = 0,
 )
-@Serializable data class CloudIdentity(val token: String, val id: String, val name: String = "")
-@Serializable data class AppState(val preferences: Preferences = Preferences(), val records: List<TransferRecord> = emptyList(), val cloudIdentity: CloudIdentity? = null)
+@Serializable data class CloudIdentity(val token: String, val id: String, val name: String = "", val firebaseUid: String? = null, val photoUrl: String? = null, val expiresAt: Long = 0)
+@Serializable data class AppState(val preferences: Preferences = Preferences(), val records: List<TransferRecord> = emptyList(), val cloudIdentity: CloudIdentity? = null, val legacyCloudToken: String? = null)
 
 data class SelectedFile(val uri: String, val name: String, val size: Long, val mime: String)
 data class ServiceStatus(val available: Boolean? = null, val checking: Boolean = true, val message: String? = null)
