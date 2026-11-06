@@ -28,9 +28,9 @@ object BrandedQr {
         }
         val matrix = MultiFormatWriter().encode(url, BarcodeFormat.QR_CODE, 0, 0,
             mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H, EncodeHintType.MARGIN to 0))
-        val qrSize = if (poster) 860f else 640f
+        val qrSize = if (poster) 980f else 640f
         val qrLeft = (width - qrSize) / 2f
-        val qrTop = if (poster) 300f else 40f
+        val qrTop = if (poster) 250f else 40f
         val module = qrSize / (matrix.width + 8)
         paint.color = ink
         for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
@@ -38,15 +38,18 @@ object BrandedQr {
             val left = qrLeft + (x + 4) * module
             val top = qrTop + (y + 4) * module
             val finder = (x < 7 && y < 7) || (x >= matrix.width - 7 && y < 7) || (x < 7 && y >= matrix.height - 7)
+            // Black finder patterns survive local camera thresholding, even in the full-size poster.
+            paint.color = if (finder) Color.BLACK else ink
+            paint.isAntiAlias = !finder
             if (finder) canvas.drawRect(left, top, left + module + .2f, top + module + .2f, paint)
             else canvas.drawRoundRect(RectF(left, top, left + module + .2f, top + module + .2f), module * .24f, module * .24f, paint)
         }
         val centerX = width / 2f
         val centerY = qrTop + qrSize / 2
         val radius = qrSize * .067f
+        paint.isAntiAlias = true
         paint.color = Color.WHITE; canvas.drawCircle(centerX, centerY, radius + module, paint)
-        paint.color = ink; canvas.drawCircle(centerX, centerY, radius, paint)
-        paint.color = Color.WHITE; paint.textAlign = Paint.Align.CENTER; paint.typeface = Typeface.create("sans-serif", Typeface.BOLD); paint.textSize = radius * 1.45f
+        paint.color = ink; paint.textAlign = Paint.Align.CENTER; paint.typeface = Typeface.create("sans-serif", Typeface.BOLD); paint.textSize = radius * 1.45f
         canvas.drawText("Q", centerX, centerY - (paint.ascent() + paint.descent()) / 2, paint)
         if (poster) {
             paint.color = ink; paint.textSize = 30f; paint.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
