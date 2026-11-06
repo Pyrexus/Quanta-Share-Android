@@ -14,6 +14,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import app.quantashare.android.data.SelectedFile
+import app.quantashare.android.data.CloudIdentity
 import app.quantashare.android.data.TransferKind
 import app.quantashare.android.data.TransferRecord
 import app.quantashare.android.data.TransferRepository
@@ -45,6 +46,7 @@ class TransferCoordinator(
     private val content: ContentAccess,
     private val notifications: TransferNotifications,
     private val scope: CoroutineScope,
+    private val refreshCloudIdentity: (suspend () -> CloudIdentity?)? = null,
 ) {
     private val controls = Mutex()
     private val random = SecureRandom()
@@ -59,13 +61,16 @@ class TransferCoordinator(
             repository.awaitLoaded()
             val used = repository.state.value.records.map { it.jobId }.toMutableSet()
             val preferences = repository.state.value.preferences
+            val identity = repository.state.value.cloudIdentity
+            require(!preferences.saveToCloud || identity?.firebaseUid != null) { "Sign in with Google to upload to your Cloud." }
             val batchId = if (files.size > 1 && preferences.batchUpload) UUID.randomUUID().toString() else null
             val sender = repository.state.value.cloudIdentity?.name?.takeIf { preferences.shareWithName && it.isNotBlank() }
             files.map { file ->
                 require(Uri.parse(file.uri).scheme == "content")
                 val jobId = nextJobId(used).also { used.add(it) }
                 TransferRecord(UUID.randomUUID().toString(), jobId, TransferKind.UPLOAD, FileRules.name(file.name), FileRules.mime(file.mime), file.size, sourceUri = file.uri,
-                    batchId = batchId, senderName = sender, saveToCloud = preferences.saveToCloud, cloudFolderId = folderId)
+                    localUri = file.uri, batchId = batchId, senderName = sender, saveToCloud = preferences.saveToCloud && identity?.firebaseUid != null,
+                    cloudFolderId = folderId, cloudProfileId = identity?.id)
             }.also { repository.add(it) }
         }
         rows.forEach { schedule(it) }; rows.size
@@ -158,10 +163,10 @@ class TransferCoordinator(
                         if (metadata.sha256 != item.sha256) throw TransferFailure("HASH_MISMATCH", "This file could not be verified. Contact support.")
                         repository.update(id, item.epoch) { it.copy(status = TransferStatus.COMPLETE, shareToken = completed.value.share.token, shareUrl = completed.value.share.url,
                             shortUrl = completed.value.share.short_url, fileId = completed.value.file.id,
-                            uploadId = if (repository.state.value.cloudIdentity == null && it.batchId == null) null else it.uploadId,
-                            uploadToken = if (repository.state.value.cloudIdentity == null && it.batchId == null) null else it.uploadToken,
+                            uploadId = if ((!it.saveToCloud || it.cloudProfileId == null) && it.batchId == null) null else it.uploadId,
+                            uploadToken = if ((!it.saveToCloud || it.cloudProfileId == null) && it.batchId == null) null else it.uploadToken,
                             cacheReady = false, cachedBytes = 0, progressBytes = it.size, error = "This upload finished before cancellation.") }
-                        cache.delete(id); CloudPublishing.sync(repository, api); return@locked
+                        cache.delete(id); CloudPublishing.sync(repository, api, refreshCloudIdentity); return@locked
                     }
                     if (state.state != "aborted") throw TransferFailure("CANCEL_UNCONFIRMED", "Cancellation could not be confirmed. Try cancelling again.")
                 }
@@ -184,8 +189,8 @@ class TransferCoordinator(
     private suspend fun finishCancellation(item: TransferRecord) {
         val deleted = if (item.kind == TransferKind.DOWNLOAD && item.destinationUri != null) content.deleteDestination(item.destinationUri) else true
         repository.update(item.id, item.epoch) { it.copy(status = TransferStatus.CANCELLED, uploadId = null, uploadToken = null, sourceUri = null,
-            cacheReady = false, cachedBytes = 0, error = if (!deleted) "A partial file may remain in the folder you selected." else null) }
-        item.sourceUri?.let(content::releaseSource); cache.delete(item.id)
+            localUri = null, cacheReady = false, cachedBytes = 0, error = if (!deleted) "A partial file may remain in the folder you selected." else null) }
+        listOfNotNull(item.sourceUri, item.localUri).distinct().forEach(content::releaseSource); cache.delete(item.id)
     }
     suspend fun remove(id: String) = withContext(Dispatchers.IO) {
         controls.withLock {
@@ -193,7 +198,7 @@ class TransferCoordinator(
             val item = repository.record(id) ?: return@withLock
             // Failed uploads retain a capability: cancel first so the server can clean up.
             require(!item.status.pending && (item.kind == TransferKind.DOWNLOAD || item.status in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED)))
-            repository.remove(id); notifications.dismiss(item); cache.delete(id); item.sourceUri?.let(content::releaseSource)
+            repository.remove(id); notifications.dismiss(item); cache.delete(id); listOfNotNull(item.sourceUri, item.localUri).distinct().forEach(content::releaseSource)
         }
     }
     suspend fun wifiOnly(value: Boolean) = withContext(Dispatchers.IO) {
@@ -206,7 +211,7 @@ class TransferCoordinator(
             repository.awaitLoaded(); require(repository.state.value.records.none { it.status.pending })
             // Retained unfinished uploads must be cancelled rather than silently losing their capabilities.
             require(repository.error.value != null || repository.state.value.records.none { it.kind == TransferKind.UPLOAD && it.status !in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED) })
-            repository.state.value.records.forEach { stop(it); runCatching { cache.delete(it.id) } }
+            repository.state.value.records.forEach { stop(it); runCatching { cache.delete(it.id) }; listOfNotNull(it.sourceUri, it.localUri).distinct().forEach(content::releaseSource) }
             if (Build.VERSION.SDK_INT >= 34) context.getSystemService(JobScheduler::class.java).cancelAll()
             else WorkManager.getInstance(context).cancelAllWork()
             cache.clear()

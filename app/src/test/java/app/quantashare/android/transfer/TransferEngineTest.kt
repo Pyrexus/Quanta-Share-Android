@@ -114,6 +114,8 @@ class TransferEngineTest {
         val result = repository.record(id)!!
         assertEquals(TransferStatus.COMPLETE, result.status); assertEquals(2, completedCalls)
         assertEquals(api.urls.shareUrl(token), result.shareUrl); assertNull(result.uploadToken); assertNull(result.sourceUri)
+        assertEquals("content://fixture/source", result.localUri)
+        assertEquals("content://fixture/source", repository.localSource(token))
         assertEquals(3, parts.size); assertArrayEquals(sourceBytes, parts.keys.sorted().fold(ByteArray(0)) { acc, key -> acc + parts.getValue(key) })
         assertFalse(cache.exists(id))
     }

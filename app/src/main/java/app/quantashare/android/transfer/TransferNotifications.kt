@@ -18,6 +18,7 @@ import app.quantashare.android.data.TransferKind
 import app.quantashare.android.data.TransferRecord
 import app.quantashare.android.data.TransferRepository
 import app.quantashare.android.data.TransferStatus
+import app.quantashare.android.util.FileRules
 import java.util.concurrent.ConcurrentHashMap
 
 class TransferNotifications(private val context: Context, private val repository: TransferRepository) {
@@ -34,7 +35,7 @@ class TransferNotifications(private val context: Context, private val repository
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     fun build(record: TransferRecord? = null, jobId: Int = 1): Notification {
         val id = record?.jobId ?: jobId
-        val description = when (record?.status) {
+        val statusDescription = when (record?.status) {
             TransferStatus.PREPARING -> "Preparing a private copy"
             TransferStatus.UPLOADING -> "Uploading securely"
             TransferStatus.VERIFYING -> "Checking file integrity"
@@ -45,10 +46,22 @@ class TransferNotifications(private val context: Context, private val repository
             TransferStatus.PAUSED -> "Transfer paused"
             else -> "Waiting to transfer"
         }
+        val description = if (record != null && record.status in setOf(TransferStatus.UPLOADING, TransferStatus.DOWNLOADING)) {
+            val progress = if (record.size > 0) "${(record.progressBytes.toDouble() / record.size * 100).toInt().coerceIn(0, 100)}%" else FileRules.size(record.progressBytes)
+            val speed = if (record.bytesPerSecond > 0) "${FileRules.size(record.bytesPerSecond)}/s" else "Measuring speed"
+            val seconds = if (record.bytesPerSecond > 0 && record.size >= 0) (record.size - record.progressBytes).coerceAtLeast(0) / record.bytesPerSecond else -1
+            val eta = when {
+                seconds < 0 -> "Estimating time"
+                seconds < 60 -> "~${seconds.coerceAtLeast(1)}s left"
+                seconds < 3600 -> "~${(seconds + 59) / 60}m left"
+                else -> "~${seconds / 3600}h ${(seconds % 3600) / 60}m left"
+            }
+            "$progress · $speed · $eta"
+        } else statusDescription
         val private = repository.state.value.preferences.appLock
         val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification).setContentTitle(if (private || record == null) "Quanta Share" else record.name)
-            .setContentText(description).setContentIntent(open(id)).setOnlyAlertOnce(true)
+            .setContentText(description).setStyle(NotificationCompat.BigTextStyle().bigText(description)).setContentIntent(open(id)).setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setGroup("quanta.transfers")
             .setCategory(NotificationCompat.CATEGORY_PROGRESS).setOngoing(record == null || record.status.pending)
             .setAutoCancel(record?.status?.pending == false)
