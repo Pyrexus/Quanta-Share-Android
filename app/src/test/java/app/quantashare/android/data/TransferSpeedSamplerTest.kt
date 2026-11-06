@@ -35,4 +35,12 @@ class TransferSpeedSamplerTest {
         assertEquals(8_250_000L, sample.bytes)
         assertEquals(1_000_000L, sample.bytesPerSecond)
     }
+    @Test fun waitingForAReceiptDoesNotShowAnArtificialBytesPerSecondTail() {
+        val sampler = TransferSpeedSampler(0, 0)
+        sampler.record(1_000_000)
+        assertEquals(4_000_000L, sampler.sample(250)?.bytesPerSecond)
+        assertEquals(0L, sampler.sample(3_250)?.bytesPerSecond)
+        sampler.record(1_250_000)
+        assertTrue(sampler.sample(3_500)!!.bytesPerSecond > 0)
+    }
 }

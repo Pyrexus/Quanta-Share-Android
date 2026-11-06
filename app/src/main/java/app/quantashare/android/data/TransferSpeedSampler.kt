@@ -10,16 +10,22 @@ internal class TransferSpeedSampler(initialBytes: Long, private val startedAt: L
     private var sampleAt = startedAt
     private var speed = 0.0
     private var measured = false
+    private var lastUsefulAt = startedAt
 
     @Synchronized fun record(bytes: Long) { highestBytes = maxOf(highestBytes, bytes) }
 
     @Synchronized fun sample(now: Long): Sample? {
         val elapsed = now - sampleAt
         if (elapsed < 250) return null
-        val rate = (highestBytes - sampleBytes).coerceAtLeast(0) * 1000.0 / elapsed
+        val added = (highestBytes - sampleBytes).coerceAtLeast(0)
+        val rate = added * 1000.0 / elapsed
+        if (added > 0) lastUsefulAt = now
         // A short time-based EMA reacts to network changes without sawtooth part-boundary spikes.
         val weight = 1 - exp(-elapsed / 750.0)
         speed = if (!measured) rate else speed + weight * (rate - speed)
+        // Do not display a long artificial tail of 100 B/s, 10 B/s, 1 B/s
+        // while a request is awaiting its receipt or reconnecting.
+        if (now - lastUsefulAt >= 3_000) speed = 0.0
         measured = true
         sampleAt = now; sampleBytes = highestBytes
         return Sample(highestBytes, speed.roundToLong().coerceAtLeast(0), now)

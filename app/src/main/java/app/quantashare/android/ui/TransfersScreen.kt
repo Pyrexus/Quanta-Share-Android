@@ -122,7 +122,7 @@ fun TransferRecord.statusLabel(): String = when (status) {
                 Text(record.statusLabel(), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = if (record.status == TransferStatus.FAILED) colors.error else colors.onSurfaceVariant)
                 if (record.status.running && record.status != TransferStatus.VERIFYING && record.size > 0) Text("${(target * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = colors.primary)
             }
-            if (record.status in setOf(TransferStatus.UPLOADING, TransferStatus.DOWNLOADING)) {
+            if (record.status in setOf(TransferStatus.UPLOADING, TransferStatus.DOWNLOADING) && record.error == null) {
                 val seconds = if (record.bytesPerSecond > 0) ((record.size - record.progressBytes).coerceAtLeast(0) / record.bytesPerSecond) else -1
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(if (record.bytesPerSecond > 0) "${FileRules.size(record.bytesPerSecond)}/s" else "Measuring speed…", style = MaterialTheme.typography.bodySmall, color = colors.primary)

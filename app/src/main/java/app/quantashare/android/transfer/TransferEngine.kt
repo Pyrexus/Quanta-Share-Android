@@ -12,6 +12,7 @@ import app.quantashare.android.network.ProtocolException
 import app.quantashare.android.network.QuantaApi
 import app.quantashare.android.network.UploadState
 import app.quantashare.android.network.replaySafe
+import app.quantashare.android.network.recoverTransfer
 import app.quantashare.android.security.EncryptedFileCache
 import app.quantashare.android.util.DOWNLOAD_RANGE_BYTES
 import app.quantashare.android.util.ENCRYPTED_RECORD_BYTES
@@ -23,11 +24,13 @@ import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -141,7 +144,7 @@ class TransferEngine(
         item = change(id, epoch, notify) { it.copy(status = TransferStatus.UPLOADING, error = null, errorCode = null, progressBytes = minOf(it.nextPart * it.partSize, it.size)) }
         var retryVerification = false
         if (item.uploadId != null && item.uploadToken != null) {
-            var status = replaySafe { api.uploadState(checkNotNull(item.uploadId), checkNotNull(item.uploadToken)) }
+            var status = recover(id, epoch, notify) { api.uploadState(checkNotNull(item.uploadId), checkNotNull(item.uploadToken)) }
             if (status.state == "aborted" || (status.state in setOf("pending", "uploading") && status.expires_at <= System.currentTimeMillis())) {
                 item = change(id, epoch, notify) { it.copy(uploadId = null, uploadToken = null, partSize = 0, nextPart = 0, progressBytes = 0) }
             } else {
@@ -154,7 +157,7 @@ class TransferEngine(
                     var next = contiguous(status, 0)
                     while (status.next_cursor != null && next == status.next_cursor?.toLongOrNull()) {
                         val cursor = status.next_cursor
-                        status = replaySafe { api.uploadState(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), cursor) }
+                        status = recover(id, epoch, notify) { api.uploadState(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), cursor) }
                         next = contiguous(status, next)
                     }
                     item = change(id, epoch, notify) { it.copy(nextPart = next, progressBytes = minOf(next * it.partSize, it.size)) }
@@ -183,20 +186,51 @@ class TransferEngine(
                     val partHash = checkNotNull(pendingHash).await()
                     val nextOffset = offset + count
                     pendingHash = if (number + 1 < total) async { hash(hashInput, minOf(item.partSize, item.size - nextOffset)) } else null
-                    replaySafe {
+                    var lastPutAt = System.nanoTime() / 1_000_000
+                    recover(id, epoch, notify) { retrying ->
                         row(id, epoch)
-                        api.putPart(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), number, count, partHash,
-                            { cache.open(id, offset) }, { progress(id, epoch, offset + it) })
+                        if (retrying) {
+                            // The response may be lost after the server has committed.
+                            // Poll its checkpoint before sending the same bytes again.
+                            val state = api.uploadState(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), number.toString())
+                            if (state.part_size != item.partSize || state.total_parts != total) throw ProtocolException()
+                            if (state.state in setOf("completing", "completed")) return@recover
+                            if (state.state !in setOf("pending", "uploading") || state.expires_at <= System.currentTimeMillis())
+                                throw TransferFailure("UPLOAD_EXPIRED", "This upload session ended. Your private copy is safe; resume to start a new session.")
+                            val saved = state.parts.firstOrNull { it.part_number == number }
+                            if (saved?.hash != null && saved.hash != partHash || saved?.size != null && saved.size != count) throw ProtocolException("The server's saved part does not match this file.")
+                            if (saved?.status == "ready") return@recover
+                            // An abandoned writer remains "writing" until a new PUT
+                            // reclaims its server lease. Probe at most once a minute;
+                            // the server still decides whether that lease is active.
+                            if (saved?.status == "writing" && System.nanoTime() / 1_000_000 - lastPutAt < 60_000)
+                                throw ApiException("PART_BUSY", 409, 2)
+                        }
+                        change(id, epoch, notify) { it.copy(error = null, errorCode = null) }
+                        lastPutAt = System.nanoTime() / 1_000_000
+                        coroutineScope {
+                            val sent = CompletableDeferred<Unit>()
+                            val waiting = launch {
+                                sent.await()
+                                // Avoid flashing a separate phase for fast receipts.
+                                delay(750)
+                                change(id, epoch, notify) { it.copy(error = "Saving this part securely…", errorCode = "UPLOAD_ACK") }
+                            }
+                            try {
+                                api.putPart(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), number, count, partHash,
+                                    { cache.open(id, offset) }, { progress(id, epoch, offset + it) }, { sent.complete(Unit); Unit })
+                            } finally { waiting.cancelAndJoin() }
+                        }
                     }
-                    item = change(id, epoch, notify) { it.copy(nextPart = number + 1, progressBytes = offset + count) }
+                    item = change(id, epoch, notify) { it.copy(nextPart = number + 1, progressBytes = offset + count, error = null, errorCode = null) }
                 }
             }
         }
-        item = change(id, epoch, notify) { it.copy(status = TransferStatus.VERIFYING, progressBytes = it.size) }
+        item = change(id, epoch, notify) { it.copy(status = TransferStatus.VERIFYING, progressBytes = it.size, error = null, errorCode = null) }
         var checks = 0
         while (true) {
             row(id, epoch)
-            val result = replaySafe { api.complete(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), retryVerification) }
+            val result = recover(id, epoch, notify) { api.complete(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), retryVerification) }
             retryVerification = false
             when (result) {
                 is Completion.Pending -> {
@@ -205,7 +239,7 @@ class TransferEngine(
                 }
                 is Completion.Published -> {
                     if (result.value.file.size != item.size) throw ProtocolException("The uploaded file size could not be verified. Resume to check again.")
-                    val metadata = replaySafe { api.head(result.value.share.token) }
+                    val metadata = recover(id, epoch, notify) { api.head(result.value.share.token) }
                     if (metadata.size != item.size || metadata.sha256 != item.sha256) throw TransferFailure("HASH_MISMATCH", "File verification failed. The share link was not added to your library.")
                     change(id, epoch, notify) { it.copy(status = TransferStatus.COMPLETE, shareToken = result.value.share.token, shareUrl = result.value.share.url,
                         shortUrl = result.value.share.short_url, fileId = result.value.file.id, cacheReady = false, cachedBytes = 0, etag = metadata.etag, error = null, errorCode = null,
@@ -217,6 +251,18 @@ class TransferEngine(
                 }
             }
         }
+    }
+    private suspend fun <T> recover(id: String, epoch: Long, notify: (TransferRecord) -> Unit, block: suspend (Boolean) -> T): T = recoverTransfer(
+        onRetry = { error, seconds ->
+            if (error is TransferFailure) throw error
+            val message = if (error is ApiException && error.code == "PART_BUSY")
+                "The server is finishing this part. Continuing automatically…"
+            else "Connection interrupted. Retrying automatically in ${seconds}s…"
+            change(id, epoch, notify) { it.copy(error = message, errorCode = "UPLOAD_RETRY") }
+        },
+    ) { retrying ->
+        row(id, epoch)
+        block(retrying)
     }
     private fun contiguous(state: UploadState, start: Long): Long {
         var next = start

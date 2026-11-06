@@ -46,7 +46,8 @@ class TransferNotifications(private val context: Context, private val repository
             TransferStatus.PAUSED -> "Transfer paused"
             else -> "Waiting to transfer"
         }
-        val description = if (record != null && record.status in setOf(TransferStatus.UPLOADING, TransferStatus.DOWNLOADING)) {
+        val description = if (record?.status == TransferStatus.UPLOADING && record.error != null) record.error
+        else if (record != null && record.status in setOf(TransferStatus.UPLOADING, TransferStatus.DOWNLOADING)) {
             val progress = if (record.size > 0) "${(record.progressBytes.toDouble() / record.size * 100).toInt().coerceIn(0, 100)}%" else FileRules.size(record.progressBytes)
             val speed = if (record.bytesPerSecond > 0) "${FileRules.size(record.bytesPerSecond)}/s" else "Measuring speed"
             val seconds = if (record.bytesPerSecond > 0 && record.size >= 0) (record.size - record.progressBytes).coerceAtLeast(0) / record.bytesPerSecond else -1

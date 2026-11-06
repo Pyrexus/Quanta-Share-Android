@@ -5,11 +5,16 @@ import app.quantashare.android.util.MAX_SAFE_BYTES
 import java.io.IOException
 import java.io.InputStream
 import java.io.ByteArrayOutputStream
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -35,7 +40,7 @@ import okio.BufferedSink
     val abuse_email: String? = null,
 )
 @Serializable data class UploadSession(val id: String, val upload_token: String, val part_size: Long, val total_parts: Long)
-@Serializable data class UploadedPart(val part_number: Long, val status: String)
+@Serializable data class UploadedPart(val part_number: Long, val status: String, val size: Long? = null, val hash: String? = null)
 @Serializable data class UploadState(
     val id: String,
     val state: String,
@@ -60,7 +65,7 @@ import okio.BufferedSink
 @Serializable data class CollectionFile(val id: String = "", val name: String, val size: Long, val mime: String, val created_at: Long = 0, val share: RemoteShare)
 @Serializable data class SharedCollection(val token: String, val url: String, val short_url: String? = null, val name: String, val sender_name: String? = null, val files: List<CollectionFile>)
 @Serializable data class UploadCapability(val upload_id: String, val upload_token: String)
-@Serializable private data class PartReceipt(val part_number: Long, val size: Long)
+@Serializable private data class PartReceipt(val part_number: Long, val size: Long, val hash: String? = null)
 data class DownloadMetadata(val size: Long, val etag: String, val sha256: String)
 sealed interface Completion {
     data class Pending(val retryAfterSeconds: Long) : Completion
@@ -68,7 +73,8 @@ sealed interface Completion {
 }
 
 class ApiException(val code: String, val status: Int, val retryAfterSeconds: Long = 0) : IOException(friendlyError(code, status)) {
-    val retryable: Boolean get() = status in setOf(408, 425, 429, 500, 502, 503, 504) || code in setOf("PART_BUSY", "FINALIZATION_BUSY", "ACCOUNT_COOLDOWN")
+    val retryable: Boolean get() = code !in setOf("HASH_MISMATCH", "PART_CONFLICT", "OPERATION_CONFLICT", "CONTENT_BLOCKED") &&
+        (status in setOf(408, 425, 429, 500, 502, 503, 504) || code in setOf("PART_BUSY", "FINALIZATION_BUSY", "ACCOUNT_COOLDOWN", "OPERATION_BUSY", "UPLOAD_BUSY"))
 }
 class ProtocolException(message: String = "The server response could not be verified. Try again.") : IOException(message)
 
@@ -84,19 +90,30 @@ fun friendlyError(code: String, status: Int = 0): String = when {
     else -> "The transfer could not finish. Please try again."
 }
 
+data class ApiTimeouts(val metadataCallMillis: Long = 120_000, val uploadIdleMillis: Long = 30_000, val uploadReceiptMillis: Long = 120_000) {
+    init { require(metadataCallMillis > 0 && uploadIdleMillis > 0 && uploadReceiptMillis > 0) }
+}
+
 /** Fixed-origin HTTPS only. No cookies, logging, redirects, or application/admin keys. */
-class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null) {
+class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val timeouts: ApiTimeouts = ApiTimeouts()) {
     private val json = Json { ignoreUnknownKeys = true }
     private val client = (client ?: OkHttpClient()).newBuilder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
         .connectTimeout(20, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(90, TimeUnit.SECONDS).callTimeout(120, TimeUnit.SECONDS)
+        .writeTimeout(90, TimeUnit.SECONDS).callTimeout(timeouts.metadataCallMillis, TimeUnit.MILLISECONDS)
         .cache(null)
         .addInterceptor { chain ->
             if (!urls.owns(chain.request().url)) throw IOException("Connection to an untrusted server was blocked.")
             chain.proceed(chain.request())
         }.build()
+    // A progressing upload must not be killed by the metadata client's two-minute
+    // whole-call deadline. Bound a stalled socket instead, and give the server a
+    // separate window to commit a part after its last byte has been sent.
+    private val uploadClient = this.client.newBuilder()
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .writeTimeout(timeouts.uploadIdleMillis, TimeUnit.MILLISECONDS).readTimeout(timeouts.uploadReceiptMillis, TimeUnit.MILLISECONDS)
+        .pingInterval(20, TimeUnit.SECONDS).build()
     private val mediaJson = "application/json; charset=utf-8".toMediaType()
     private fun request(vararg segments: String): Request.Builder = Request.Builder()
         .url(urls.endpoint(*segments)).header("Accept", "application/json").header("Accept-Encoding", "identity")
@@ -104,8 +121,8 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null) {
     private fun uploadRequest(id: String, token: String, vararg suffix: String): Request.Builder =
         request("v1", "public", "uploads", urls.uploadId(id), *suffix).header("Authorization", "Bearer ${urls.token(token)}")
 
-    private suspend fun <T> execute(request: Request, read: (Response) -> T): T = suspendCancellableCoroutine { result ->
-        val call = client.newCall(request)
+    private suspend fun <T> execute(request: Request, transport: OkHttpClient = client, read: (Response) -> T): T = suspendCancellableCoroutine { result ->
+        val call = transport.newCall(request)
         result.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { if (result.isActive) result.resumeWithException(e) }
@@ -137,9 +154,12 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null) {
         try { if (bytes.size > 256 * 1024) throw ProtocolException(); return bytes.toString(Charsets.UTF_8) }
         finally { bytes.fill(0) }
     }
-    private fun data(response: Response): JsonObject = try {
-        json.parseToJsonElement(boundedBody(response)).jsonObject["data"]?.jsonObject ?: throw ProtocolException()
-    } catch (_: Exception) { throw ProtocolException() }
+    private fun data(response: Response): JsonObject {
+        // Preserve transport failures so interrupted receipts can be reconciled.
+        val body = boundedBody(response)
+        return try { json.parseToJsonElement(body).jsonObject["data"]?.jsonObject ?: throw ProtocolException() }
+        catch (_: Exception) { throw ProtocolException() }
+    }
     private fun apiError(response: Response): ApiException {
         val code = runCatching {
             json.parseToJsonElement(boundedBody(response)).jsonObject["error"]?.jsonObject?.get("code")?.jsonPrimitive?.content
@@ -149,7 +169,8 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null) {
     }
     private inline fun <reified T> decode(response: Response): T = try {
         json.decodeFromJsonElement(kotlinx.serialization.serializer<T>(), data(response))
-    } catch (_: Exception) { throw ProtocolException() }
+    } catch (error: IOException) { throw error }
+    catch (_: Exception) { throw ProtocolException() }
 
     suspend fun config(): PublicConfig = execute(request("v1", "public", "config").build()) {
         decode<PublicConfig>(it).also { config ->
@@ -176,12 +197,18 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null) {
         }
         return execute(builder.build()) { decode<UploadState>(it).also { state ->
             if (state.id != id || state.part_size !in 1..50L * 1024 * 1024 || state.total_parts !in 0..MAX_SAFE_BYTES ||
-                state.parts.size > 1000 || state.parts.any { part -> part.part_number !in 0 until state.total_parts } ||
+                state.parts.size > 1000 || state.parts.map { it.part_number }.distinct().size != state.parts.size ||
+                state.parts.any { part -> part.part_number !in 0 until state.total_parts || part.status !in setOf("writing", "ready", "failed") ||
+                    part.size?.let { it !in 1..state.part_size } == true || part.hash?.let { !Regex("[a-f0-9]{64}").matches(it) } == true } ||
                 state.next_cursor?.let { next -> next.toLongOrNull()?.let { n -> n > (cursor?.toLongOrNull() ?: -1) } != true } == true) throw ProtocolException()
         } }
     }
     suspend fun putPart(id: String, token: String, number: Long, size: Long, sha256: String, input: () -> InputStream, progress: (Long) -> Unit) {
+        putPart(id, token, number, size, sha256, input, progress, {})
+    }
+    internal suspend fun putPart(id: String, token: String, number: Long, size: Long, sha256: String, input: () -> InputStream, progress: (Long) -> Unit, bodySent: () -> Unit) = coroutineScope {
         require(number >= 0 && size in 1..50L * 1024 * 1024 && Regex("[a-f0-9]{64}").matches(sha256))
+        val requestBodySent = CompletableDeferred<Unit>()
         val body = object : RequestBody() {
             override fun contentType() = "application/octet-stream".toMediaType()
             override fun contentLength() = size
@@ -196,14 +223,24 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null) {
                             if (count == 0) continue
                             sink.write(buffer, 0, count); sent += count; progress(sent)
                         }
+                        sink.flush()
+                        requestBodySent.complete(Unit)
+                        bodySent()
                     }
                 } finally { buffer.fill(0) }
             }
         }
-        execute(uploadRequest(id, token, "parts", number.toString()).header("X-Part-SHA256", sha256).put(body).build()) {
-            val receipt = decode<PartReceipt>(it)
-            if (receipt.part_number != number || receipt.size != size) throw ProtocolException()
+        val receiptDeadline = launch {
+            requestBodySent.await()
+            delay(timeouts.uploadReceiptMillis)
+            throw SocketTimeoutException("The server has not confirmed this upload part yet.")
         }
+        try {
+            execute(uploadRequest(id, token, "parts", number.toString()).header("X-Part-SHA256", sha256).put(body).build(), uploadClient) {
+                val receipt = decode<PartReceipt>(it)
+                if (receipt.part_number != number || receipt.size != size || receipt.hash?.let { hash -> hash != sha256 } == true) throw ProtocolException()
+            }
+        } finally { receiptDeadline.cancelAndJoin() }
     }
     suspend fun complete(id: String, token: String, retryVerification: Boolean = false): Completion {
         val builder = uploadRequest(id, token, "complete").post(ByteArray(0).toRequestBody(mediaJson))

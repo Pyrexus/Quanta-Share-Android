@@ -16,10 +16,14 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -50,6 +54,12 @@ class TransferEngineTest {
     private var badHash = false
     private var pendingCompletion = false
     private var completedCalls = 0
+    private var loseReceipt = false
+    private var writingChecks = 0
+    private var wrongCheckpointHash = false
+    private var transientPartFailures = 0
+    private var slowReceipt = false
+    private val receivedPart = CompletableDeferred<Unit>()
     private val partSize = 1024 * 1024L
     @Before fun setUp() = runBlocking {
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
@@ -78,15 +88,27 @@ class TransferEngineTest {
                     path.contains("/parts/") -> {
                         val number = path.substringAfterLast('/').toLong(); val bytes = request.body.readByteArray()
                         if (request.getHeader("Authorization") != "Bearer $token" || request.getHeader("X-Part-SHA256") != MessageDigest.getInstance("SHA-256").digest(bytes).hex()) return MockResponse().setResponseCode(401)
+                        if (transientPartFailures > 0) { transientPartFailures--; return MockResponse().setResponseCode(503) }
                         parts[number] = bytes
+                        receivedPart.complete(Unit)
+                        if (loseReceipt) { loseReceipt = false; return MockResponse().setResponseCode(503) }
                         json("{\"part_number\":$number,\"size\":${bytes.size + if (badReceipt) 1 else 0}}")
+                            .apply { if (slowReceipt) setHeadersDelay(2, java.util.concurrent.TimeUnit.SECONDS) }
                     }
                     path.endsWith("/complete") -> {
                         completedCalls++
                         if (pendingCompletion && completedCalls == 1) json("{\"state\":\"finalizing\",\"retry_after\":1}", 202)
                         else json("{\"file\":{\"id\":\"$uploadId\",\"name\":\"fixture.bin\",\"size\":$declaredSize,\"mime\":\"application/octet-stream\"},\"share\":{\"token\":\"$token\",\"url\":\"${api.urls.shareUrl(token)}\",\"download_url\":\"${api.urls.downloadUrl(token)}\"}}")
                     }
-                    path == "/v1/public/uploads/$uploadId" -> json("{\"id\":\"$uploadId\",\"state\":\"uploading\",\"parts\":[${parts.keys.sorted().joinToString(",") { "{\"part_number\":$it,\"status\":\"ready\"}" }}],\"part_size\":$partSize,\"total_parts\":${(declaredSize + partSize - 1) / partSize},\"expires_at\":${System.currentTimeMillis() + 600_000}}")
+                    path == "/v1/public/uploads/$uploadId" -> {
+                        val state = if (writingChecks > 0) "writing" else "ready"
+                        if (writingChecks > 0) writingChecks--
+                        val checkpoint = parts.keys.sorted().joinToString(",") {
+                            val sha = if (wrongCheckpointHash) "0".repeat(64) else MessageDigest.getInstance("SHA-256").digest(parts.getValue(it)).hex()
+                            "{\"part_number\":$it,\"status\":\"$state\",\"size\":${parts.getValue(it).size},\"hash\":\"$sha\"}"
+                        }
+                        json("{\"id\":\"$uploadId\",\"state\":\"uploading\",\"parts\":[$checkpoint],\"part_size\":$partSize,\"total_parts\":${(declaredSize + partSize - 1) / partSize},\"expires_at\":${System.currentTimeMillis() + 600_000}}")
+                    }
                     path == "/s/$token/download" -> {
                         val remote = if (parts.isEmpty()) sourceBytes else parts.keys.sorted().fold(ByteArray(0)) { acc, key -> acc + parts.getValue(key) }
                         val sha = if (badHash) "0".repeat(64) else MessageDigest.getInstance("SHA-256").digest(remote).hex()
@@ -124,6 +146,57 @@ class TransferEngineTest {
         repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "empty.bin", sourceUri = "content://fixture/source", size = 0)))
         engine.run(id, 0)
         assertEquals(TransferStatus.COMPLETE, repository.record(id)?.status); assertTrue(parts.isEmpty())
+    }
+    @Test fun lostReceiptPollsAWritingPartThenAcceptsItsVerifiedCheckpointWithoutResending() = runBlocking {
+        sourceBytes = ByteArray(4_097) { 37 }; loseReceipt = true; writingChecks = 1
+        val id = UUID.randomUUID().toString()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "recovery.bin", sourceUri = "content://fixture/source")))
+        val messages = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        engine.run(id, 0) { it.error?.let(messages::add) }
+        assertEquals(TransferStatus.COMPLETE, repository.record(id)?.status)
+        assertTrue(messages.any { it.contains("Continuing automatically") })
+        val requests = generateSequence { server.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS) }.toList()
+        assertEquals(1, requests.count { it.path?.contains("/parts/") == true })
+        assertEquals(1, requests.count { it.path == "/v1/public/uploads" })
+        assertEquals(2, requests.count { it.path?.contains("cursor=0") == true })
+        assertArrayEquals(sourceBytes, parts[0])
+    }
+    @Test fun recoversAfterMoreThanTheOldThreeAttemptLimit() = runBlocking {
+        sourceBytes = ByteArray(4_097) { 19 }; transientPartFailures = 3
+        val id = UUID.randomUUID().toString()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "mobile.bin", sourceUri = "content://fixture/source")))
+        engine.run(id, 0)
+        assertEquals(TransferStatus.COMPLETE, repository.record(id)?.status)
+        assertArrayEquals(sourceBytes, parts[0])
+    }
+    @Test fun mismatchedRecoveryHashNeverPublishesALink() = runBlocking {
+        sourceBytes = ByteArray(4_097) { 23 }; loseReceipt = true; wrongCheckpointHash = true
+        val id = UUID.randomUUID().toString()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "protected.bin", sourceUri = "content://fixture/source")))
+        engine.run(id, 0)
+        assertEquals(TransferStatus.FAILED, repository.record(id)?.status)
+        assertEquals("RESPONSE_INVALID", repository.record(id)?.errorCode)
+        assertNull(repository.record(id)?.shareUrl)
+        assertEquals(0, completedCalls)
+        assertTrue(cache.exists(id))
+    }
+    @Test fun cancellingAWaitingUploadRetainsItsSessionAndResumeDoesNotCreateAnother() = runBlocking {
+        sourceBytes = ByteArray(4_097) { 31 }; slowReceipt = true
+        val id = UUID.randomUUID().toString()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "pause.bin", sourceUri = "content://fixture/source")))
+        val transfer = launch { engine.run(id, 0) }
+        withTimeout(5_000) { receivedPart.await() }
+        withTimeout(2_000) { transfer.cancelAndJoin() }
+        assertEquals(TransferStatus.PAUSED, repository.record(id)?.status)
+        assertEquals(uploadId, repository.record(id)?.uploadId)
+        assertTrue(cache.exists(id))
+        slowReceipt = false
+        repository.update(id) { it.copy(status = TransferStatus.QUEUED, epoch = 1) }
+        engine.run(id, 1)
+        assertEquals(TransferStatus.COMPLETE, repository.record(id)?.status)
+        val requests = generateSequence { server.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS) }.toList()
+        assertEquals(1, requests.count { it.path == "/v1/public/uploads" })
+        assertEquals(1, requests.count { it.path?.contains("/parts/") == true })
     }
     @Test fun neverPublishesALinkWithAWrongReceiptOrRemoteHash() = runBlocking {
         sourceBytes = ByteArray(2017) { 7 }; badReceipt = true

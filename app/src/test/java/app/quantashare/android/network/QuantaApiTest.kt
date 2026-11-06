@@ -26,6 +26,7 @@ import org.junit.Test
 class QuantaApiTest {
     private lateinit var server: MockWebServer
     private lateinit var api: QuantaApi
+    private lateinit var transport: OkHttpClient
     private val id = UUID.randomUUID().toString()
     private val token = "a".repeat(43)
     private val hash = "b".repeat(64)
@@ -35,8 +36,8 @@ class QuantaApiTest {
         val serverCertificates = HandshakeCertificates.Builder().heldCertificate(cert).build()
         val clientCertificates = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
         server = MockWebServer().apply { useHttps(serverCertificates.sslSocketFactory(), false); start() }
-        val client = OkHttpClient.Builder().sslSocketFactory(clientCertificates.sslSocketFactory(), clientCertificates.trustManager).build()
-        api = QuantaApi(UrlPolicy(server.url("/").toString()), client)
+        transport = OkHttpClient.Builder().sslSocketFactory(clientCertificates.sslSocketFactory(), clientCertificates.trustManager).build()
+        api = QuantaApi(UrlPolicy(server.url("/").toString()), transport)
     }
     @After fun tearDown() { server.shutdown() }
     private fun reply(data: String, status: Int = 200) { server.enqueue(MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody("{\"data\":$data}")) }
@@ -64,6 +65,49 @@ class QuantaApiTest {
         val request = server.takeRequest()
         assertEquals("Bearer $token", request.getHeader("Authorization")); assertEquals(digest, request.getHeader("X-Part-SHA256"))
         assertArrayEquals(bytes, request.body.readByteArray()); assertEquals(bytes.size.toLong(), progress)
+    }
+    @Test fun progressingUploadOutlivesTheMetadataDeadline() = runBlocking {
+        val timed = QuantaApi(api.urls, transport, ApiTimeouts(metadataCallMillis = 100, uploadIdleMillis = 2_000, uploadReceiptMillis = 2_000))
+        val bytes = ByteArray(128 * 1024) { 23 }
+        reply("{\"part_number\":0,\"size\":${bytes.size}}")
+        var advances = 0
+        val started = System.nanoTime()
+        timed.putPart(id, token, 0, bytes.size.toLong(), hash, {
+            object : ByteArrayInputStream(bytes) {
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    Thread.sleep(5)
+                    return super.read(buffer, offset, minOf(length, 1024))
+                }
+            }
+        }) { advances++ }
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) > 100)
+        assertTrue(advances > 1)
+        assertArrayEquals(bytes, server.takeRequest().body.readByteArray())
+    }
+    @Test fun stuckReceiptTimesOutWithoutWaitingForTheMetadataDeadline() = runBlocking {
+        val timed = QuantaApi(api.urls, transport, ApiTimeouts(metadataCallMillis = 60_000, uploadIdleMillis = 2_000, uploadReceiptMillis = 200))
+        server.enqueue(MockResponse().setHeadersDelay(2, TimeUnit.SECONDS).setBody("{\"data\":{\"part_number\":0,\"size\":3}}"))
+        var sent = false
+        val failure = runCatching {
+            withTimeout(3_000) {
+                timed.putPart(id, token, 0, 3, hash, { ByteArrayInputStream(byteArrayOf(1, 2, 3)) }, {}, { sent = true })
+            }
+        }.exceptionOrNull()
+        assertTrue(sent)
+        assertTrue(failure is IOException)
+        assertFalse(failure is TimeoutCancellationException)
+    }
+    @Test fun verifiesReceiptHashesWhenTheServerSuppliesThem() = runBlocking {
+        reply("{\"part_number\":0,\"size\":3,\"hash\":\"${"c".repeat(64)}\"}")
+        val failure = runCatching { api.putPart(id, token, 0, 3, hash, { ByteArrayInputStream(byteArrayOf(1, 2, 3)) }) {} }.exceptionOrNull()
+        assertTrue(failure is ProtocolException)
+    }
+    @Test fun interruptedResponseBodyRemainsARetryableTransportFailure() = runBlocking {
+        val timed = QuantaApi(api.urls, transport, ApiTimeouts(metadataCallMillis = 200))
+        server.enqueue(MockResponse().setBodyDelay(2, TimeUnit.SECONDS).setBody("{\"data\":{\"enabled\":true,\"part_size\":8388608,\"public_origin\":\"${api.urls.origin}\"}}"))
+        val failure = runCatching { timed.config() }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertFalse(failure is ProtocolException)
     }
     @Test fun pollsBackgroundVerificationAndChecksPublishedLinkOrigin() = runBlocking {
         reply("{\"state\":\"finalizing\",\"retry_after\":2}", 202)
