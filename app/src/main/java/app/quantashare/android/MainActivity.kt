@@ -37,7 +37,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -155,10 +154,13 @@ class MainActivity : FragmentActivity() {
             QuantaTheme(state.preferences) {
                 val locked = ready && state.preferences.appLock && !session
                 val oled = LocalOled.current
-                SideEffect {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    WindowCompat.getInsetsController(window, window.decorView).apply {
-                        isAppearanceLightStatusBars = !oled; isAppearanceLightNavigationBars = !oled
+                LaunchedEffect(oled) {
+                    // Transfer progress may arrive on a worker thread. Update the
+                    // Android window only on main, and only when its theme changes.
+                    withContext(Dispatchers.Main.immediate) {
+                        WindowCompat.getInsetsController(window, window.decorView).apply {
+                            isAppearanceLightStatusBars = !oled; isAppearanceLightNavigationBars = !oled
+                        }
                     }
                 }
                 Surface(Modifier.fillMaxSize()) {
