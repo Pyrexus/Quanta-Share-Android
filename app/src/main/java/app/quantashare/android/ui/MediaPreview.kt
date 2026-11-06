@@ -229,7 +229,7 @@ private fun readPreview(input: java.io.InputStream, maximum: Int): ByteArray {
     return output.toByteArray()
 }
 
-private fun sourcePreviewBytes(context: android.content.Context, sourceUri: String?, token: String?, maximum: Int): ByteArray {
+private suspend fun sourcePreviewBytes(context: android.content.Context, sourceUri: String?, token: String?, maximum: Int): ByteArray {
     if (sourceUri != null) {
         val local = runCatching { context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { readPreview(it, maximum) } ?: error("Unavailable") }.getOrNull()
         if (local != null) return local
