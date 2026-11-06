@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -26,7 +27,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +60,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.AppState
 import app.quantashare.android.R
@@ -63,6 +69,7 @@ import app.quantashare.android.data.TransferKind
 import app.quantashare.android.data.TransferStatus
 import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.ui.theme.LocalOled
+import app.quantashare.android.util.FileRules
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     HOME("Home", QuantaIcons.Home), TRANSFERS("Transfers", QuantaIcons.Transfers), LIBRARY("Cloud", QuantaIcons.Cloud), SETTINGS("Profile", QuantaIcons.Profile)
@@ -88,7 +95,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val wide = maxWidth >= 840.dp
         Row(Modifier.fillMaxSize()) {
-            if (wide) NavigationRail(Modifier.fillMaxHeight(), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+            if (wide) NavigationRail(Modifier.fillMaxHeight(), containerColor = MaterialTheme.colorScheme.background) {
                 Spacer(Modifier.size(26.dp))
                 Tab.entries.filter { it != Tab.SETTINGS }.forEach { item -> NavigationRailItem(tab == item, { tabName = item.name }, icon = { Icon(item.icon, item.label) }, label = { Text(item.label) }, modifier = Modifier.testTag("nav.${item.name.lowercase()}")) }
             }
@@ -106,9 +113,8 @@ private enum class Tab(val label: String, val icon: ImageVector) {
                         IconButton({ actions.preferences { it.copy(theme = if (oled) AppTheme.LIGHT else AppTheme.OLED) } }, Modifier.testTag("theme.toggle")) { Icon(if (oled) QuantaIcons.Sun else QuantaIcons.Moon, if (oled) "Switch to light theme" else "Switch to OLED theme") }
                     }, expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
                 }, bottomBar = {
-                    if (!wide) Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .94f)).navigationBarsPadding()) {
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f)))
-                        NavigationBar(Modifier.height(64.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .94f), tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
+                    if (!wide) Column(Modifier.background(MaterialTheme.colorScheme.background).navigationBarsPadding()) {
+                        NavigationBar(Modifier.height(64.dp), containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
                         Tab.entries.filter { it != Tab.SETTINGS }.forEach { item -> NavigationBarItem(tab == item, { tabName = item.name }, icon = { Icon(item.icon, null, Modifier.size(23.dp)) }, label = { Text(item.label) },
                             modifier = Modifier.testTag("nav.${item.name.lowercase()}"), colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer, indicatorColor = MaterialTheme.colorScheme.primaryContainer)) }
                         }
@@ -134,7 +140,32 @@ private enum class Tab(val label: String, val icon: ImageVector) {
         }
     }
     if (ui.receive.open) ReceiveSheet(ui.receive, actions)
-    if (ui.incomingFiles.isNotEmpty()) IncomingFilesSheet(ui.incomingFiles, actions.confirmIncoming, actions.dismissIncoming, state.preferences, actions, ui.incomingSubmitting)
+    if (ui.incomingFiles.isNotEmpty() && ui.duplicateUpload == null) IncomingFilesSheet(ui.incomingFiles, actions.confirmIncoming, actions.dismissIncoming, state.preferences, actions, ui.incomingSubmitting)
+    ui.duplicateUpload?.let { duplicate ->
+        AlertDialog(onDismissRequest = actions.dismissDuplicates, icon = { Icon(QuantaIcons.Copy, null) }, title = { Text("A file with this name exists") }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Use the existing file, or keep both by uploading a renamed copy. Matching names do not always mean matching contents.", style = MaterialTheme.typography.bodyMedium)
+                Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    duplicate.conflicts.forEach { conflict ->
+                        Surface(Modifier.fillMaxWidth(), RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(conflict.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(if (conflict.inSelection) "Already in this selection" else "Already in your library", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (conflict.selectedSize != conflict.existingSize) Text("Selected: ${FileRules.size(conflict.selectedSize)} · Existing: ${FileRules.size(conflict.existingSize)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Copy: ${conflict.copyName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                if (duplicate.remainingCount > 0) Text("${duplicate.remainingCount} other file${if (duplicate.remainingCount == 1) "" else "s"} will upload as usual.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }, confirmButton = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button({ actions.resolveDuplicates(true) }, Modifier.fillMaxWidth().testTag("duplicates.copy"), enabled = !ui.incomingSubmitting) { Text("Upload copies") }
+                FilledTonalButton({ actions.resolveDuplicates(false) }, Modifier.fillMaxWidth().testTag("duplicates.existing"), enabled = !ui.incomingSubmitting) { Text("Use existing") }
+            }
+        }, dismissButton = { TextButton(actions.dismissDuplicates, enabled = !ui.incomingSubmitting) { Text("Cancel") } })
+    }
     detailsId?.let { id -> state.records.find { it.id == id }?.let { FileDetailsSheet(it, { detailsId = null }, actions, remove) } }
     info?.let { InfoSheet(it, { info = null }, actions.docs) }
     confirm?.let { kind ->

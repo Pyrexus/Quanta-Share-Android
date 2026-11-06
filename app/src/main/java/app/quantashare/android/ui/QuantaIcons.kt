@@ -11,6 +11,10 @@ import androidx.compose.ui.unit.dp
 
 /** Small original line icons; vectors stay crisp at any display density. */
 object QuantaIcons {
+    val Edit = icon("Edit") { moveTo(4f, 16f); lineTo(4f, 21f); lineTo(9f, 20f); lineTo(21f, 8f); lineTo(16f, 3f); close(); moveTo(13f, 6f); lineTo(18f, 11f) }
+    val List = icon("List view") { moveTo(3f, 5f); lineTo(5f, 5f); moveTo(9f, 5f); lineTo(21f, 5f); moveTo(3f, 12f); lineTo(5f, 12f); moveTo(9f, 12f); lineTo(21f, 12f); moveTo(3f, 19f); lineTo(5f, 19f); moveTo(9f, 19f); lineTo(21f, 19f) }
+    val Details = icon("Details view") { moveTo(3f, 4f); lineTo(21f, 4f); lineTo(21f, 20f); lineTo(3f, 20f); close(); moveTo(3f, 9f); lineTo(21f, 9f); moveTo(3f, 14f); lineTo(21f, 14f); moveTo(13f, 4f); lineTo(13f, 20f) }
+    val SignOut = icon("Sign out") { moveTo(10f, 3f); lineTo(4f, 3f); lineTo(4f, 21f); lineTo(10f, 21f); moveTo(10f, 12f); lineTo(22f, 12f); moveTo(17f, 7f); lineTo(22f, 12f); lineTo(17f, 17f) }
     val Sort = icon("Sort files") { moveTo(4f, 6f); lineTo(20f, 6f); moveTo(4f, 12f); lineTo(15f, 12f); moveTo(4f, 18f); lineTo(10f, 18f) }
     val Cloud = icon("Quanta Cloud") { moveTo(7f, 19f); curveTo(0f, 19f, 0f, 9f, 7f, 9f); curveTo(7f, 1f, 19f, 1f, 19f, 10f); curveTo(26f, 10f, 25f, 19f, 19f, 19f); lineTo(7f, 19f) }
     val Profile = icon("Profile") { moveTo(17f, 7f); curveTo(17f, 13.7f, 7f, 13.7f, 7f, 7f); curveTo(7f, .3f, 17f, .3f, 17f, 7f); moveTo(3f, 22f); lineTo(3f, 19f); curveTo(3f, 11f, 21f, 11f, 21f, 19f); lineTo(21f, 22f) }

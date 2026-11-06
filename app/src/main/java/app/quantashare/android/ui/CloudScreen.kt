@@ -30,6 +30,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -50,6 +51,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +62,8 @@ import app.quantashare.android.network.CloudFile
 import app.quantashare.android.network.CloudFolder
 import app.quantashare.android.network.SharedFile
 import app.quantashare.android.util.FileRules
+import java.text.DateFormat
+import java.util.Date
 
 @Composable fun CloudScreen(state: AppState, ui: TransientState, actions: AppActions, localDetails: (String) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
@@ -71,6 +75,7 @@ import app.quantashare.android.util.FileRules
     val sort = ui.cloudSort.replaceFirstChar { it.uppercase() }
     var sortMenu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    val view = state.preferences.cloudView
     val repository = (LocalContext.current.applicationContext as QuantaApplication).graph.repository
     val labels = mapOf("Images" to "images", "Videos" to "videos", "Audio" to "audio", "Documents" to "documents", "Other" to "other")
     val matching = ui.cloud.files.filter { it.name.contains(search.trim(), true) && (category == "All files" || it.category == labels[category]) }
@@ -82,15 +87,9 @@ import app.quantashare.android.util.FileRules
                 FilterChip(!device, { device = false }, label = { Text("Quanta Cloud") }, leadingIcon = { Icon(QuantaIcons.Cloud, null, Modifier.size(17.dp)) })
                 FilterChip(device, { device = true }, label = { Text("This device") })
             }
-            Box {
-                IconButton({ sortMenu = true }, Modifier.testTag("cloud.sort")) { Icon(QuantaIcons.Sort, "Sort files: $sort") }
-                DropdownMenu(sortMenu, { sortMenu = false }) {
-                    listOf("Latest", "Oldest", "Biggest", "Smallest").forEach { order -> DropdownMenuItem(text = { Text(order) }, onClick = { sortMenu = false; actions.sortCloud(order.lowercase()) }, leadingIcon = { if (order == sort) Icon(QuantaIcons.Check, null, Modifier.size(18.dp)) }) }
-                }
-            }
         }
-        if (device) LibraryScreen(state.records, localDetails, actions.favorite, actions.chooseFiles)
-        else LazyVerticalGrid(GridCells.Adaptive(155.dp), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (device) LibraryScreen(state.records, localDetails, actions.favorite, actions.chooseFiles, view) { mode -> actions.preferences { it.copy(cloudView = mode) } }
+        else LazyVerticalGrid(if (view == "grid") GridCells.Adaptive(130.dp) else GridCells.Fixed(1), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Eyebrow("YOUR FILES, EVERYWHERE", QuantaIcons.Cloud)
@@ -116,7 +115,21 @@ import app.quantashare.android.util.FileRules
                     OutlinedTextField(search, { search = it.take(220) }, Modifier.fillMaxWidth().testTag("library.search"), placeholder = { Text("Find a file…") }, leadingIcon = { Icon(QuantaIcons.Search, null) }, singleLine = true, shape = RoundedCornerShape(18.dp))
                 }
             }
-            item(span = { GridItemSpan(maxLineSpan) }) { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(listOf("All files") + labels.keys) { label -> FilterChip(category == label, { category = label }, label = { Text(label) }) } } }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(listOf("All files") + labels.keys) { label -> FilterChip(category == label, { category = label }, label = { Text(label) }) } }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${visible.size} file${if (visible.size == 1) "" else "s"}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        Box {
+                            IconButton({ sortMenu = true }, Modifier.testTag("cloud.sort")) { Icon(QuantaIcons.Sort, "Sort files: $sort", Modifier.size(21.dp)) }
+                            DropdownMenu(sortMenu, { sortMenu = false }) {
+                                listOf("Latest", "Oldest", "Biggest", "Smallest").forEach { order -> DropdownMenuItem(text = { Text(order) }, onClick = { sortMenu = false; actions.sortCloud(order.lowercase()) }, leadingIcon = { if (order == sort) Icon(QuantaIcons.Check, null, Modifier.size(18.dp)) }) }
+                            }
+                        }
+                        FileViewMenu(view) { mode -> actions.preferences { it.copy(cloudView = mode) } }
+                    }
+                }
+            }
             ui.cloudError?.let { error -> item(span = { GridItemSpan(maxLineSpan) }) { NoticeCard(error, error = true, action = { TextButton(actions.refreshCloud) { Text("Retry") } }) } }
             if (ui.cloudLoading && ui.cloud.files.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) } }
             if (search.isBlank() && category == "All files" && folders.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -131,18 +144,29 @@ import app.quantashare.android.util.FileRules
                     }
                 }
             }
-            if (visible.isEmpty() && !ui.cloudLoading) item(span = { GridItemSpan(maxLineSpan) }) { EmptyState(if (!ui.authSignedIn) "Sign in to Quanta Cloud" else if (ui.cloud.stats.total_files == 0L) "Your Cloud starts here" else "No matching files", if (!ui.authSignedIn) "Connect your Google account in Profile to save and restore your files." else "Upload photos, videos, music, documents, or any other file.", QuantaIcons.Cloud, action = if (!ui.authSignedIn) { { TextButton(actions.openSettings) { Text("Open profile") } } } else null) }
+            if (visible.isEmpty() && !ui.cloudLoading) item(span = { GridItemSpan(maxLineSpan) }) { EmptyState(if (!ui.authSignedIn) "Sign in to Quanta Cloud" else if (ui.cloud.stats.total_files == 0L) "Your Cloud starts here" else "No matching files", if (!ui.authSignedIn) "Sign in from Profile to save and restore your files." else "Upload photos, videos, music, documents, or any other file.", QuantaIcons.Cloud, action = if (!ui.authSignedIn) { { TextButton(actions.openSettings) { Text("Open profile") } } } else null) }
             items(visible, key = { it.id }) { file ->
-                Card({ selected = file }, Modifier.fillMaxWidth().testTag("cloud.file.${file.id}"), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow), border = BorderStroke(1.dp, colors.outlineVariant)) {
-                    Column {
-                        Box(Modifier.fillMaxWidth().aspectRatio(1.15f).background(colors.surfaceContainer), contentAlignment = Alignment.Center) {
+                Card({ selected = file }, Modifier.fillMaxWidth().testTag("cloud.file.${file.id}"), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow), border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .65f))) {
+                    if (view == "grid") Column {
+                        Box(Modifier.fillMaxWidth().aspectRatio(1.75f).background(colors.surfaceContainer), contentAlignment = Alignment.Center) {
                             if (file.category == "images") MediaPreview(file.name, file.mime, file.size, file.share.token, sourceUri = repository.localSource(file.share.token, file.id), thumbnail = true)
-                            else FileBadge(file.name, file.mime, large = true)
+                            else FileBadge(file.name, file.mime)
                         }
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(file.name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(FileRules.size(file.size), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
+                    } else Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainer), contentAlignment = Alignment.Center) {
+                            if (file.category == "images") MediaPreview(file.name, file.mime, file.size, file.share.token, sourceUri = repository.localSource(file.share.token, file.id), thumbnail = true)
+                            else FileBadge(file.name, file.mime, Modifier.size(44.dp))
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = if (view == "details") 2 else 1, overflow = TextOverflow.Ellipsis)
+                            Text("${FileRules.size(file.size)} · ${FileRules.kind(file.name, file.mime)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            if (view == "details") Text("Added ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(file.created_at))}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        }
+                        Icon(QuantaIcons.Chevron, null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
                     }
                 }
             }
@@ -169,15 +193,19 @@ import app.quantashare.android.util.FileRules
             if (preview) {
                 MediaPreview(file.name, file.mime, file.size, file.share.token, sourceUri = repository.localSource(file.share.token, file.id))
                 TextButton({ preview = false }) { Text("Close preview") }
-            } else OutlinedButton({ preview = true }, Modifier.fillMaxWidth()) { FileBadge(file.name, file.mime); Text("Preview file", Modifier.padding(start = 12.dp)) }
-            Button({ actions.download(file.share.token, SharedFile(file.name, file.size, file.mime, file.created_at, file.share.download_url, preview_url = file.share.preview_url)) }, Modifier.fillMaxWidth()) { Icon(QuantaIcons.Download, null, Modifier.size(18.dp)); Text("Download", Modifier.padding(start = 8.dp)) }
+            } else FilledTonalButton({ preview = true }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) { Icon(QuantaIcons.Play, null, Modifier.size(19.dp)); Text("Preview file", Modifier.padding(start = 9.dp)) }
+            Button({ actions.download(file.share.token, SharedFile(file.name, file.size, file.mime, file.created_at, file.share.download_url, preview_url = file.share.preview_url)) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) { Icon(QuantaIcons.Download, null, Modifier.size(19.dp)); Text("Download file", Modifier.padding(start = 9.dp)) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton({ actions.share(url) }, Modifier.weight(1f)) { Text("Share link") }
-                OutlinedButton({ actions.copy(url) }, Modifier.weight(1f)) { Text("Copy link") }
+                FileAction("Share link", QuantaIcons.Share, { actions.share(url) }, Modifier.weight(1f))
+                FileAction("Copy link", QuantaIcons.Copy, { actions.copy(url) }, Modifier.weight(1f))
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { QrCode(url) }
-            TextButton({ actions.saveQr(url) }, Modifier.fillMaxWidth()) { Text("Download QR") }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { TextButton({ rename = true }) { Text("Rename") }; TextButton({ move = true }) { Text("Move") }; TextButton({ remove = true }) { Text("Remove", color = MaterialTheme.colorScheme.error) } }
+            QrShareCard(url) { actions.saveQr(url) }
+            Text("Manage file", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FileAction("Rename", QuantaIcons.Edit, { rename = true }, Modifier.weight(1f))
+                FileAction("Move", QuantaIcons.Folder, { move = true }, Modifier.weight(1f))
+                FileAction("Remove", QuantaIcons.Delete, { remove = true }, Modifier.weight(1f), destructive = true)
+            }
         }
     }
     if (rename) AlertDialog({ rename = false }, title = { Text("Rename file") }, text = { OutlinedTextField(name, { name = it.take(255) }, label = { Text("File name") }, singleLine = true) },

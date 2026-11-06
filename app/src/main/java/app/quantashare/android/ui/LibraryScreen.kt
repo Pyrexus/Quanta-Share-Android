@@ -28,6 +28,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +67,7 @@ import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-@Composable fun LibraryScreen(records: List<TransferRecord>, details: (String) -> Unit, favorite: (String) -> Unit, choose: () -> Unit) {
+@Composable fun LibraryScreen(records: List<TransferRecord>, details: (String) -> Unit, favorite: (String) -> Unit, choose: () -> Unit, view: String = "grid", changeView: (String) -> Unit = {}) {
     var search by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("All files") }
     val complete = records.filter { it.status == TransferStatus.COMPLETE }
@@ -77,7 +78,7 @@ import kotlinx.coroutines.withContext
         }
     }
     val colors = MaterialTheme.colorScheme
-    LazyVerticalGrid(GridCells.Adaptive(160.dp), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyVerticalGrid(if (view == "grid") GridCells.Adaptive(130.dp) else GridCells.Fixed(1), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Eyebrow("YOUR LINKS. YOUR LITTLE CORNER.", QuantaIcons.Library)
@@ -90,8 +91,14 @@ import kotlinx.coroutines.withContext
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("All files", "Favorites", "Images", "Videos", "Documents")) { label -> FilterChip(filter == label, { filter = label }, label = { Text(label) }) }
+            Column {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("All files", "Favorites", "Images", "Videos", "Documents")) { label -> FilterChip(filter == label, { filter = label }, label = { Text(label) }) }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${visible.size} file${if (visible.size == 1) "" else "s"}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                    FileViewMenu(view, changeView)
+                }
             }
         }
         if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -99,19 +106,27 @@ import kotlinx.coroutines.withContext
                 action = if (complete.isEmpty()) { { TextButton(choose) { Text("Choose files") } } } else null)
         }
         items(visible, key = { it.id }) { record ->
-            Card(onClick = { details(record.id) }, Modifier.fillMaxWidth().testTag("library.file.${record.id}"), shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow), border = BorderStroke(1.dp, colors.outlineVariant)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Card(onClick = { details(record.id) }, Modifier.fillMaxWidth().testTag("library.file.${record.id}"), shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow), border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .65f))) {
+                if (view == "grid") Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                         FileBadge(record.name, record.mime)
                         IconButton({ favorite(record.id) }, Modifier.size(48.dp)) { Icon(QuantaIcons.Star, if (record.favorite) "Unfavorite ${record.name}" else "Favorite ${record.name}", tint = if (record.favorite) colors.primary else colors.onSurfaceVariant, modifier = Modifier.size(19.dp)) }
                     }
-                    Text(record.name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(record.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Icon(if (record.kind == TransferKind.UPLOAD) QuantaIcons.Link else QuantaIcons.Check, null, Modifier.size(13.dp), tint = colors.primary)
                         Text(if (record.kind == TransferKind.UPLOAD) "Ready to share" else "Saved to device", style = MaterialTheme.typography.labelSmall, color = colors.primary)
                     }
+                } else Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FileBadge(record.name, record.mime, Modifier.size(44.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(record.name, style = MaterialTheme.typography.titleSmall, maxLines = if (view == "details") 2 else 1, overflow = TextOverflow.Ellipsis)
+                        Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        if (view == "details") Text("${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(record.createdAt))} · ${if (record.kind == TransferKind.UPLOAD) "Ready to share" else "Saved to device"}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    }
+                    IconButton({ favorite(record.id) }) { Icon(QuantaIcons.Star, if (record.favorite) "Unfavorite ${record.name}" else "Favorite ${record.name}", Modifier.size(19.dp), tint = if (record.favorite) colors.primary else colors.onSurfaceVariant) }
                 }
             }
         }
@@ -126,7 +141,7 @@ import kotlinx.coroutines.withContext
             Surface(onClick = { preview = !preview }, shape = RoundedCornerShape(22.dp), color = Color.Transparent) { FileBadge(record.name, record.mime, large = true) }
             Text(record.name, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.testTag("details.name"))
             Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)} · ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(record.createdAt))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton({ preview = !preview }) { Icon(if (preview) QuantaIcons.Close else QuantaIcons.Play, null, Modifier.size(17.dp)); Text(if (preview) "Close preview" else "Preview file", Modifier.padding(start = 7.dp)) }
+            FilledTonalButton({ preview = !preview }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) { Icon(if (preview) QuantaIcons.Close else QuantaIcons.Play, null, Modifier.size(19.dp)); Text(if (preview) "Close preview" else "Preview file", Modifier.padding(start = 9.dp)) }
             if (preview) MediaPreview(record.name, record.mime, record.size, record.shareToken, if (record.kind == TransferKind.DOWNLOAD) record.destinationUri else record.localUri)
             val shareUrl = if (record.batchId != null && record.collectionUrl == null) null else if (record.collectionUrl != null) record.collectionShortUrl ?: record.collectionUrl
                 else record.shortUrl ?: record.shareUrl
@@ -141,11 +156,10 @@ import kotlinx.coroutines.withContext
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button({ actions.share(url) }, Modifier.weight(1f).height(52.dp)) { Icon(QuantaIcons.Share, null, Modifier.size(18.dp)); Spacer(Modifier.size(9.dp)); Text("Share link") }
-                    OutlinedButton({ actions.copy(url) }, Modifier.weight(1f).height(52.dp)) { Icon(QuantaIcons.Copy, null, Modifier.size(18.dp)); Spacer(Modifier.size(9.dp)); Text("Copy") }
+                    FileAction("Share link", QuantaIcons.Share, { actions.share(url) }, Modifier.weight(1f))
+                    FileAction("Copy link", QuantaIcons.Copy, { actions.copy(url) }, Modifier.weight(1f))
                 }
-                QrCode(url)
-                TextButton({ actions.saveQr(url) }, Modifier.fillMaxWidth()) { Icon(QuantaIcons.Download, null, Modifier.size(18.dp)); Spacer(Modifier.size(8.dp)); Text("Download QR") }
+                QrShareCard(url) { actions.saveQr(url) }
                 if (record.collectionUrl != null) TextButton({ dismiss(); actions.openReceive(url) }) { Text("View collection") }
                 Text("Anyone with this link or QR code can download the file. Share it thoughtfully.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 if (record.kind == TransferKind.UPLOAD) OutlinedButton({ dismiss(); actions.openReceive(record.shareUrl ?: url) }, Modifier.fillMaxWidth().height(50.dp)) { Icon(QuantaIcons.Download, null, Modifier.size(18.dp)); Spacer(Modifier.size(9.dp)); Text("Download a copy") }
@@ -159,9 +173,20 @@ import kotlinx.coroutines.withContext
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton({ actions.favorite(record.id) }) { Icon(QuantaIcons.Star, null, Modifier.size(17.dp)); Spacer(Modifier.size(7.dp)); Text(if (record.favorite) "Unfavorite" else "Favorite") }
-                TextButton({ dismiss(); remove(record.id) }) { Text("Remove from library", color = MaterialTheme.colorScheme.error) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FileAction(if (record.favorite) "Unfavorite" else "Favorite", QuantaIcons.Star, { actions.favorite(record.id) }, Modifier.weight(1f))
+                FileAction("Remove from library", QuantaIcons.Delete, { dismiss(); remove(record.id) }, Modifier.weight(1f), destructive = true)
+            }
+        }
+    }
+}
+@Composable fun QrShareCard(url: String, save: () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Scan to open", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            QrCode(url)
+            FilledTonalButton(save, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                Icon(QuantaIcons.Download, null, Modifier.size(18.dp)); Spacer(Modifier.size(9.dp)); Text("Save QR image")
             }
         }
     }

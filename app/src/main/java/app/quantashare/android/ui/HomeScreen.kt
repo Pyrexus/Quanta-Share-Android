@@ -80,7 +80,7 @@ import app.quantashare.android.data.TransferStatus
             Card(onClick = library, Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)) {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Icon(QuantaIcons.Cloud, null, Modifier.size(32.dp), tint = colors.onPrimaryContainer)
-                    Column(Modifier.weight(1f)) { Text("Your cloud library", style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer); Text("Google sign-in keeps your uploads together.", style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer) }
+                    Column(Modifier.weight(1f)) { Text("Your cloud library", style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer); Text("All your uploads, together and within reach.", style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer) }
                     Icon(QuantaIcons.Arrow, null, Modifier.size(20.dp), tint = colors.onPrimaryContainer)
                 }
             }

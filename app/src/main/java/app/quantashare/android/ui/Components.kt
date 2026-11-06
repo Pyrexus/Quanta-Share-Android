@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -23,12 +24,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +50,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.util.FileRules
@@ -75,9 +84,35 @@ import kotlinx.coroutines.withContext
     }
     Surface(modifier, shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
         Box(contentAlignment = Alignment.Center) {
-            bitmap?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Google profile photo", Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+            bitmap?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Profile photo", Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
                 ?: name?.trim()?.firstOrNull()?.let { Text(it.uppercaseChar().toString(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
                 ?: Icon(QuantaIcons.Profile, "Open profile and settings", Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+    }
+}
+
+@Composable fun FileAction(label: String, icon: ImageVector, click: () -> Unit, modifier: Modifier = Modifier, destructive: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = click, modifier = modifier.heightIn(min = 76.dp), shape = RoundedCornerShape(16.dp),
+        color = if (destructive) colors.errorContainer else colors.surfaceContainer,
+        contentColor = if (destructive) colors.onErrorContainer else colors.onSurface) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 13.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically)) {
+            Icon(icon, null, Modifier.size(21.dp), tint = if (destructive) colors.onErrorContainer else colors.primary)
+            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable fun FileViewMenu(view: String, change: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val icon = when (view) { "list" -> QuantaIcons.List; "details" -> QuantaIcons.Details; else -> QuantaIcons.Grid }
+    Box {
+        IconButton({ expanded = true }, Modifier.testTag("files.view")) { Icon(icon, "Change file view: $view", Modifier.size(21.dp)) }
+        DropdownMenu(expanded, { expanded = false }) {
+            listOf("grid" to QuantaIcons.Grid, "list" to QuantaIcons.List, "details" to QuantaIcons.Details).forEach { (mode, symbol) ->
+                DropdownMenuItem(text = { Text(mode.replaceFirstChar { it.uppercase() }) }, onClick = { expanded = false; change(mode) },
+                    leadingIcon = { Icon(symbol, null, Modifier.size(19.dp)) }, trailingIcon = { if (view == mode) Icon(QuantaIcons.Check, null, Modifier.size(18.dp)) }, modifier = Modifier.testTag("files.view.$mode"))
+            }
         }
     }
 }
