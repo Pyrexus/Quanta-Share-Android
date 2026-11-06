@@ -9,6 +9,11 @@ on:
         required: false
         default: false
         type: boolean
+      live_mib:
+        description: Synthetic transfer size in MiB (1-256)
+        required: false
+        default: '64'
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -136,7 +141,15 @@ jobs:
           disk-size: 2048M
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.liveApi=${{ inputs.live_api || false }} --console=plain
+          script: |
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.liveApi="$LIVE_API" -Pandroid.testInstrumentationRunnerArguments.liveMiB="$LIVE_MIB" --console=plain
+            if [ "$LIVE_API" = 'true' ]; then
+              mkdir -p app/build/reports/live-transfer
+              adb exec-out run-as app.quantashare.android.debug cat files/qa/live-result.json > app/build/reports/live-transfer/result.json
+            fi
+        env:
+          LIVE_API: ${{ inputs.live_api || false }}
+          LIVE_MIB: ${{ inputs.live_mib || '64' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -144,4 +157,5 @@ jobs:
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
+            app/build/reports/live-transfer/
           retention-days: 14

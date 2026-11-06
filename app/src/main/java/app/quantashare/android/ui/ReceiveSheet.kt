@@ -1,5 +1,7 @@
 package app.quantashare.android.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,6 +35,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,21 +46,48 @@ import app.quantashare.android.data.Preferences
 import app.quantashare.android.network.SharedFile
 import app.quantashare.android.network.SharedCollection
 import app.quantashare.android.util.FileRules
+import app.quantashare.android.util.QrImageReader
+import app.quantashare.android.BuildConfig
+import app.quantashare.android.network.UrlPolicy
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun ReceiveSheet(state: ReceiveState, actions: AppActions) {
     var preview by remember(state.token) { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val urls = remember { UrlPolicy(BuildConfig.API_ORIGIN) }
+    val pickQr = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            scanning = true; scanError = null
+            try {
+                val link = QrImageReader.read(context.contentResolver, uri, urls)
+                actions.editReceive(link)
+                actions.inspectLink()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { scanError = if (error is java.io.IOException) error.message else "This image could not be read. Choose another QR image." }
+            finally { scanning = false }
+        }
+    }
     ModalBottomSheet(actions.dismissReceive, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
             Eyebrow("SOMEONE SENT YOU SOMETHING GOOD", QuantaIcons.Download)
             Text("Bring it here.", style = MaterialTheme.typography.headlineMedium)
-            Text("Paste a Quanta Share link to check the file and save a verified copy.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Paste a link or choose a QR image to open a shared file.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(state.input, actions.editReceive, Modifier.fillMaxWidth().testTag("receive.input"), label = { Text("Quanta Share link") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false), singleLine = true, shape = RoundedCornerShape(18.dp),
                 trailingIcon = { IconButtonPaste(actions.pasteLink) }, isError = state.error != null)
+            OutlinedButton({ scanError = null; try { pickQr.launch("image/*") } catch (_: Exception) { scanError = "The gallery could not be opened. Try pasting the link instead." } }, Modifier.fillMaxWidth().testTag("receive.scanQr"), enabled = !scanning && !state.loading) {
+                if (scanning) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Icon(QuantaIcons.Image, null, Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp)); Text(if (scanning) "Reading QR image…" else "Choose QR from gallery")
+            }
+            scanError?.let { NoticeCard(it, error = true) }
             state.error?.let { NoticeCard(it, error = true) }
-            if (state.file == null && state.collection == null) Button(actions.inspectLink, Modifier.fillMaxWidth().height(54.dp).testTag("receive.inspect"), enabled = state.input.isNotBlank() && !state.loading) {
+            if (state.file == null && state.collection == null) Button(actions.inspectLink, Modifier.fillMaxWidth().height(54.dp).testTag("receive.inspect"), enabled = state.input.isNotBlank() && !state.loading && !scanning) {
                 if (state.loading) { CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp); Spacer(Modifier.size(10.dp)) }
                 Text(if (state.loading) "Checking link…" else "Open link")
             }

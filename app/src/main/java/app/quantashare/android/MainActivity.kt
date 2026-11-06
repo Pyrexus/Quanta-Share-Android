@@ -127,6 +127,13 @@ class MainActivity : FragmentActivity() {
         pendingQrUrl = savedInstanceState?.getString("pending_qr")
         authenticationPurpose = savedInstanceState?.getString("authentication_purpose") ?: "unlock"
         enableEdgeToEdge()
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT >= 28) window.navigationBarDividerColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.decorView.filterTouchesWhenObscured = true
         if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
@@ -188,6 +195,7 @@ class MainActivity : FragmentActivity() {
         favorite = { model.favorite(it) }, preferences = { model.preferences(it) },
         appLock = { value -> authenticate(if (value) "enable" else "disable") }, reset = { model.reset() },
         refreshService = model::refreshService, confirmIncoming = model::confirmIncoming, dismissIncoming = model::dismissIncoming, routeConsumed = model::routeConsumed,
+        resolveDuplicates = model::resolveDuplicates, dismissDuplicates = model::dismissDuplicates,
         saveElsewhere = { record -> lifecycleScope.launch { try { model.prepareSave(PendingSave(recordId = record.id)); requestPicker("save") } catch (_: Exception) { model.notice("Choose a save location again.") } } },
         copy = ::copyPrivate, share = ::sharePrivate, openFile = ::openSavedFile,
         docs = { kind -> if (kind in setOf("docs", "developers")) openExternal(Intent(Intent.ACTION_VIEW, Uri.parse(model.graph.api.urls.endpoint(kind).toString()))) },

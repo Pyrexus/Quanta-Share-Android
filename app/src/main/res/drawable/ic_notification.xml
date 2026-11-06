@@ -1,3 +1,5 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M19,18H15v-4h3l-6,-6 -6,6h3v4H5a4,4 0,0 1,-0.8 -7.92A7,7 0,0 1,17.6 8.1 5,5 0,0 1,19 18Z" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="64" android:viewportHeight="64">
+    <!-- Android tints small notification icons: use the new cloud/document mark as a white silhouette. -->
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M20,39 C13,39 9,34 9,29 C9,23 13,19 19,19 C20,11 25,7 32,7 C40,7 46,13 46,21 C53,21 58,26 58,32 C58,39 53,43 46,43" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M25,24 H36 L43,31 V55 H25 Z M36,24 V31 H43 M30,39 H38 M30,46 H36" />
 </vector>
