@@ -51,9 +51,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.AppState
+import app.quantashare.android.QuantaApplication
 import app.quantashare.android.network.CloudFile
 import app.quantashare.android.network.CloudFolder
 import app.quantashare.android.network.SharedFile
@@ -66,9 +68,10 @@ import app.quantashare.android.util.FileRules
     var folderDialog by rememberSaveable { mutableStateOf(false) }
     var folderName by rememberSaveable { mutableStateOf("") }
     var selected by remember { mutableStateOf<CloudFile?>(null) }
-    var sort by rememberSaveable { mutableStateOf("Latest") }
+    val sort = ui.cloudSort.replaceFirstChar { it.uppercase() }
     var sortMenu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    val repository = (LocalContext.current.applicationContext as QuantaApplication).graph.repository
     val labels = mapOf("Images" to "images", "Videos" to "videos", "Audio" to "audio", "Documents" to "documents", "Other" to "other")
     val matching = ui.cloud.files.filter { it.name.contains(search.trim(), true) && (category == "All files" || it.category == labels[category]) }
     val visible = when (sort) { "Oldest" -> matching.sortedBy { it.created_at }; "Biggest" -> matching.sortedByDescending { it.size }; "Smallest" -> matching.sortedBy { it.size }; else -> matching.sortedByDescending { it.created_at } }
@@ -82,7 +85,7 @@ import app.quantashare.android.util.FileRules
             Box {
                 IconButton({ sortMenu = true }, Modifier.testTag("cloud.sort")) { Icon(QuantaIcons.Sort, "Sort files: $sort") }
                 DropdownMenu(sortMenu, { sortMenu = false }) {
-                    listOf("Latest", "Oldest", "Biggest", "Smallest").forEach { order -> DropdownMenuItem(text = { Text(order) }, onClick = { sort = order; sortMenu = false; actions.sortCloud(order.lowercase()) }, leadingIcon = { if (order == sort) Icon(QuantaIcons.Check, null, Modifier.size(18.dp)) }) }
+                    listOf("Latest", "Oldest", "Biggest", "Smallest").forEach { order -> DropdownMenuItem(text = { Text(order) }, onClick = { sortMenu = false; actions.sortCloud(order.lowercase()) }, leadingIcon = { if (order == sort) Icon(QuantaIcons.Check, null, Modifier.size(18.dp)) }) }
                 }
             }
         }
@@ -106,7 +109,7 @@ import app.quantashare.android.util.FileRules
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button({ if (ui.authSignedIn) actions.chooseFiles() else actions.openSettings() }, Modifier.weight(1f)) { Icon(QuantaIcons.Upload, null, Modifier.size(18.dp)); Text("Upload files", Modifier.padding(start = 8.dp)) }
+                        Button({ if (ui.authSignedIn) actions.chooseCloudFiles() else actions.openSettings() }, Modifier.weight(1f)) { Icon(QuantaIcons.Upload, null, Modifier.size(18.dp)); Text("Upload files", Modifier.padding(start = 8.dp)) }
                         OutlinedButton({ if (ui.authSignedIn) folderDialog = true else actions.openSettings() }, Modifier.weight(1f)) { Icon(QuantaIcons.Folder, null, Modifier.size(18.dp)); Text("New folder", Modifier.padding(start = 8.dp)) }
                     }
                     if (ui.cloudFolderId != null) TextButton({ actions.browseCloud(null, "My Cloud") }) { Text("← My Cloud") }
@@ -133,11 +136,11 @@ import app.quantashare.android.util.FileRules
                 Card({ selected = file }, Modifier.fillMaxWidth().testTag("cloud.file.${file.id}"), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow), border = BorderStroke(1.dp, colors.outlineVariant)) {
                     Column {
                         Box(Modifier.fillMaxWidth().aspectRatio(1.15f).background(colors.surfaceContainer), contentAlignment = Alignment.Center) {
-                            if (file.category == "images") MediaPreview(file.name, file.mime, file.size, file.share.token, thumbnail = true)
+                            if (file.category == "images") MediaPreview(file.name, file.mime, file.size, file.share.token, sourceUri = repository.localSource(file.share.token, file.id), thumbnail = true)
                             else FileBadge(file.name, file.mime, large = true)
                         }
-                        Column(Modifier.fillMaxWidth().height(86.dp).padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(file.name, Modifier.height(42.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(file.name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(FileRules.size(file.size), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         }
                     }
@@ -152,6 +155,7 @@ import app.quantashare.android.util.FileRules
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun CloudDetailsSheet(file: CloudFile, dismiss: () -> Unit, actions: AppActions, folders: List<CloudFolder>) {
+    val repository = (LocalContext.current.applicationContext as QuantaApplication).graph.repository
     var rename by remember { mutableStateOf(false) }
     var name by remember(file.id) { mutableStateOf(file.name) }
     var remove by remember { mutableStateOf(false) }
@@ -163,7 +167,7 @@ import app.quantashare.android.util.FileRules
             Text(file.name, style = MaterialTheme.typography.headlineSmall)
             Text("${FileRules.size(file.size)} · Quanta Cloud", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (preview) {
-                MediaPreview(file.name, file.mime, file.size, file.share.token)
+                MediaPreview(file.name, file.mime, file.size, file.share.token, sourceUri = repository.localSource(file.share.token, file.id))
                 TextButton({ preview = false }) { Text("Close preview") }
             } else OutlinedButton({ preview = true }, Modifier.fillMaxWidth()) { FileBadge(file.name, file.mime); Text("Preview file", Modifier.padding(start = 12.dp)) }
             Button({ actions.download(file.share.token, SharedFile(file.name, file.size, file.mime, file.created_at, file.share.download_url, preview_url = file.share.preview_url)) }, Modifier.fillMaxWidth()) { Icon(QuantaIcons.Download, null, Modifier.size(18.dp)); Text("Download", Modifier.padding(start = 8.dp)) }

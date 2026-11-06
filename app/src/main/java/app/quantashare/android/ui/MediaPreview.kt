@@ -72,7 +72,12 @@ import kotlinx.coroutines.withContext
     val source by produceState<Pair<Boolean, String?>>(false to null, token, sourceUri, localFailed) {
         val candidate = if (localFailed) null else sourceUri ?: token?.let { graph.repository.localSource(it) }
         value = true to withContext(Dispatchers.IO) {
-            candidate?.takeIf { uri -> Uri.parse(uri).scheme == "content" && runCatching { context.contentResolver.openInputStream(Uri.parse(uri))?.use { it.read(); true } == true }.getOrDefault(false) }
+            candidate?.takeIf { uri -> Uri.parse(uri).scheme == "content" && runCatching {
+                context.contentResolver.openAssetFileDescriptor(Uri.parse(uri), "r")?.use { descriptor ->
+                    require(descriptor.length < 0 || descriptor.length == size)
+                    descriptor.createInputStream().use { it.read(); true }
+                } == true
+            }.getOrDefault(false) }
         }
     }
     if (!source.first) {

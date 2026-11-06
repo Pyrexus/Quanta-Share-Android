@@ -106,7 +106,7 @@ import kotlinx.coroutines.withContext
                         FileBadge(record.name, record.mime)
                         IconButton({ favorite(record.id) }, Modifier.size(48.dp)) { Icon(QuantaIcons.Star, if (record.favorite) "Unfavorite ${record.name}" else "Favorite ${record.name}", tint = if (record.favorite) colors.primary else colors.onSurfaceVariant, modifier = Modifier.size(19.dp)) }
                     }
-                    Text(record.name, Modifier.height(42.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(record.name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Icon(if (record.kind == TransferKind.UPLOAD) QuantaIcons.Link else QuantaIcons.Check, null, Modifier.size(13.dp), tint = colors.primary)

@@ -41,9 +41,9 @@ import app.quantashare.android.data.TransferStatus
     LazyColumn(contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item {
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                Eyebrow("A LITTLE LESS EFFORT. A LOT MORE SHARING.")
+                Eyebrow("SEND. SAVE. SHARE.")
                 Text("Big files.\nSmall effort.", style = MaterialTheme.typography.displaySmall)
-                Text("Photos, projects, and everything in between. Share one link. Keep your world in Quanta Cloud.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+                Text("Share any file with a short link. Save your files in Quanta Cloud and find them on any device.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
             }
         }
         if (service.available == false || service.message != null) item {
@@ -53,14 +53,14 @@ import app.quantashare.android.data.TransferStatus
             Surface(Modifier.fillMaxWidth(), RoundedCornerShape(30.dp), color = colors.surfaceContainerLow, border = BorderStroke(1.dp, colors.outlineVariant)) {
                 Column(Modifier.padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     PaperArt(Modifier.fillMaxWidth())
-                    Text("Good things are worth sharing.", style = MaterialTheme.typography.titleLarge)
+                    Text("Share files", style = MaterialTheme.typography.titleLarge)
                     Text("Any file format. No account needed.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                     Spacer(Modifier.height(6.dp))
                     Button(onClick = choose, modifier = Modifier.fillMaxWidth().height(56.dp).testTag("home.choose"), shape = RoundedCornerShape(18.dp), enabled = service.available != false,
                         contentPadding = PaddingValues(horizontal = 22.dp)) {
                         Icon(QuantaIcons.Upload, null, Modifier.size(20.dp)); Spacer(Modifier.size(10.dp)); Text("Choose files"); Spacer(Modifier.weight(1f)); Icon(QuantaIcons.Arrow, null, Modifier.size(19.dp))
                     }
-                    Text("One file or an entire collection. Always easy.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text("One file or a collection. One compact link.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
             }
         }
@@ -69,8 +69,8 @@ import app.quantashare.android.data.TransferStatus
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Icon(QuantaIcons.Link, null, Modifier.size(29.dp), tint = colors.onSecondaryContainer)
                     Column(Modifier.weight(1f)) {
-                        Text("Have a Quanta link?", style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
-                        Text("Open it. Make it yours.", style = MaterialTheme.typography.bodySmall, color = colors.onSecondaryContainer)
+                        Text("Open a shared link", style = MaterialTheme.typography.titleMedium, color = colors.onSecondaryContainer)
+                        Text("Preview a file or save a verified copy.", style = MaterialTheme.typography.bodySmall, color = colors.onSecondaryContainer)
                     }
                     Icon(QuantaIcons.Arrow, null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
                 }
@@ -80,7 +80,7 @@ import app.quantashare.android.data.TransferStatus
             Card(onClick = library, Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)) {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Icon(QuantaIcons.Cloud, null, Modifier.size(32.dp), tint = colors.onPrimaryContainer)
-                    Column(Modifier.weight(1f)) { Text("Your world, in Quanta Cloud.", style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer); Text("Save. Organize. Come back anytime.", style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer) }
+                    Column(Modifier.weight(1f)) { Text("Your cloud library", style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer); Text("Google sign-in keeps your uploads together.", style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer) }
                     Icon(QuantaIcons.Arrow, null, Modifier.size(20.dp), tint = colors.onPrimaryContainer)
                 }
             }
@@ -89,7 +89,7 @@ import app.quantashare.android.data.TransferStatus
             item { SectionTitle("On the move", "${active.size} transfer${if (active.size == 1) "" else "s"}", action = { TextButton(transfers) { Text("View all") } }) }
             item { CompactTransfer(active.first(), onClick = transfers) }
         }
-        item { SectionTitle("Your latest links", "The good stuff, ready to go.", action = { TextButton(library) { Text("Cloud") } }) }
+        item { SectionTitle("Your latest links", "Ready to share again.", action = { TextButton(library) { Text("Cloud") } }) }
         if (recent.isEmpty()) item {
             Surface(Modifier.fillMaxWidth(), RoundedCornerShape(24.dp), color = colors.surfaceContainerLow, border = BorderStroke(1.dp, colors.outlineVariant)) {
                 EmptyState("Your first link starts here", "Choose a file above. We’ll keep its link on this device so you can share it again.", QuantaIcons.Link)
