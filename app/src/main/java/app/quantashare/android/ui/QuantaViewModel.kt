@@ -1,6 +1,7 @@
 package app.quantashare.android.ui
 
 import android.app.Application
+import android.app.Activity
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
@@ -33,6 +34,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import androidx.credentials.exceptions.GetCredentialCancellationException
 
 @Serializable data class PendingSave(val token: String? = null, val file: SharedFile? = null, val recordId: String? = null)
 
@@ -62,7 +64,14 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
                 pendingSave = withContext(Dispatchers.IO) { savedState.get<String>("picker_v1")?.let { Json.decodeFromString<PendingSave>(graph.openSavedState(it)) } }
             } catch (_: Exception) { savedState.remove<String>("picker_v1") }
             finally { pickerRestored.complete(Unit) }
+            val currentUser = graph.accounts.currentUser
+            if (graph.repository.state.value.cloudIdentity?.firebaseUid?.let { it != currentUser?.uid } == true) {
+                graph.repository.cloudIdentity(null)
+                graph.repository.preferences { it.copy(displayName = "") }
+            }
+            mutable.update { it.copy(authSignedIn = currentUser != null) }
             graph.transfers.recoverQueued(); refreshService()
+            if (currentUser != null) refreshCloud()
         }
     }
     suspend fun prepareSave(value: PendingSave) {
@@ -103,6 +112,9 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     fun preferences(transform: (Preferences) -> Preferences) = guarded {
         val current = graph.repository.state.value.preferences
         val next = transform(current)
+        if (next.saveToCloud && !current.saveToCloud && graph.accounts.currentUser == null) {
+            openSettings(); notice("Sign in with Google to save uploads to Cloud.")
+        }
         if (next.wifiOnly != current.wifiOnly) graph.transfers.wifiOnly(next.wifiOnly)
         else graph.repository.preferences(transform)
     }
@@ -111,6 +123,9 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         submitting = true
         mutable.update { it.copy(incomingSubmitting = true) }
         try {
+            if (graph.repository.state.value.preferences.saveToCloud && graph.accounts.currentUser == null) {
+                openSettings(); notice("Sign in with Google before uploading to Cloud."); return@guarded
+            }
             if (files.size > 100 && graph.repository.state.value.preferences.batchUpload) { notice("A batch can contain up to 100 files. Select fewer files or turn off Batch upload."); return@guarded }
             ensureIdentity()
             val count = graph.transfers.upload(files, mutable.value.cloudFolderId)
@@ -183,50 +198,111 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     fun reset() = guarded { graph.transfers.resetLocal(); notice("Local history cleared.") }
     fun routeConsumed() { mutable.update { it.copy(route = null) } }
     fun openTransfers() { mutable.update { it.copy(route = "TRANSFERS") } }
+    fun openSettings() { mutable.update { it.copy(route = "SETTINGS") } }
+    fun canChooseFiles(): Boolean {
+        if (graph.repository.state.value.preferences.saveToCloud && graph.accounts.currentUser == null) {
+            openSettings(); notice("Sign in with Google before uploading to Cloud."); return false
+        }
+        return true
+    }
+    fun prepareCloudUpload(openPicker: () -> Unit) = guarded {
+        if (graph.accounts.currentUser == null) { openSettings(); notice("Sign in with Google before uploading to Cloud."); return@guarded }
+        signedIdentity()
+        graph.repository.preferences { it.copy(saveToCloud = true) }
+        openPicker()
+    }
     private suspend fun ensureIdentity(): CloudIdentity = identityLock.withLock {
         graph.repository.awaitLoaded()
+        if (graph.accounts.currentUser != null) return@withLock checkNotNull(graph.accounts.ensureCloudIdentity(graph.repository, graph.api))
         graph.repository.state.value.cloudIdentity ?: graph.api.createProfile().let { created ->
-            var profile = created.profile
-            val name = graph.repository.state.value.preferences.displayName
-            if (name.isNotBlank()) profile = graph.api.updateProfile(created.token, name)
+            val profile = created.profile
             CloudIdentity(created.token, profile.id, profile.name).also { graph.repository.cloudIdentity(it) }
         }
     }
+    private suspend fun signedIdentity(): CloudIdentity {
+        return graph.accounts.ensureCloudIdentity(graph.repository, graph.api)
+            ?: throw IllegalStateException("Sign in with Google to access Cloud.")
+    }
     fun refreshCloud() {
         cloudCheck?.cancel()
+        if (graph.accounts.currentUser == null) {
+            mutable.update { it.copy(authSignedIn = false, cloud = app.quantashare.android.network.CloudListing(), cloudLoading = false, cloudError = null) }
+            return
+        }
         mutable.update { it.copy(cloudLoading = true, cloudError = null) }
         cloudCheck = viewModelScope.launch {
             try {
-                val identity = ensureIdentity()
-                CloudPublishing.sync(graph.repository, graph.api)
+                val identity = signedIdentity()
+                CloudPublishing.sync(graph.repository, graph.api, refreshCloudIdentity = { graph.accounts.ensureCloudIdentity(graph.repository, graph.api) })
                 val folder = mutable.value.cloudFolderId
-                var listing = graph.api.cloud(identity.token, folder)
+                val sort = mutable.value.cloudSort
+                var listing = graph.api.cloud(identity.token, folder, sort = sort)
                 val files = listing.files.toMutableList()
                 val folders = listing.folders
                 var pages = 0
                 while (listing.next_cursor != null && ++pages < 100) {
-                    listing = graph.api.cloud(identity.token, folder, listing.next_cursor)
+                    listing = graph.api.cloud(identity.token, folder, listing.next_cursor, sort)
                     files.addAll(listing.files)
                 }
-                mutable.update { it.copy(cloud = listing.copy(files = files.distinctBy { file -> file.id }, folders = folders), cloudLoading = false) }
+                if (graph.accounts.currentUser?.uid != identity.firebaseUid) throw CancellationException("Account changed during cloud sync")
+                mutable.update { it.copy(authSignedIn = true, cloud = listing.copy(files = files.distinctBy { file -> file.id }, folders = folders), cloudLoading = false) }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { mutable.update { it.copy(cloudLoading = false, cloudError = "Quanta Cloud could not sync. Your uploaded files are safe; reconnect and refresh.") } }
+            catch (_: Exception) { mutable.update { it.copy(cloudLoading = false, cloudError = "Quanta Cloud could not sync. Reconnect and refresh to try again.") } }
         }
     }
     fun browseCloud(id: String?, name: String) { mutable.update { it.copy(cloudFolderId = id, cloudFolderName = name, cloud = app.quantashare.android.network.CloudListing()) }; refreshCloud() }
-    fun createFolder(name: String) = guarded { val identity = ensureIdentity(); graph.api.createFolder(identity.token, name, mutable.value.cloudFolderId); refreshCloud() }
-    fun renameCloud(id: String, name: String) = guarded { graph.api.renameCloud(ensureIdentity().token, id, name); refreshCloud() }
-    fun moveCloud(id: String, folderId: String?) = guarded { graph.api.moveCloud(ensureIdentity().token, id, folderId); refreshCloud(); notice("File moved.") }
-    fun removeCloud(id: String) = guarded { graph.api.removeCloud(ensureIdentity().token, id); refreshCloud(); notice("Removed from Quanta Cloud.") }
+    fun sortCloud(sort: String) {
+        if (sort !in setOf("latest", "oldest", "biggest", "smallest")) return
+        mutable.update { it.copy(cloudSort = sort) }; refreshCloud()
+    }
+    fun createFolder(name: String) = guarded { val identity = signedIdentity(); graph.api.createFolder(identity.token, name, mutable.value.cloudFolderId); refreshCloud() }
+    fun renameCloud(id: String, name: String) = guarded { graph.api.renameCloud(signedIdentity().token, id, name); refreshCloud() }
+    fun moveCloud(id: String, folderId: String?) = guarded { graph.api.moveCloud(signedIdentity().token, id, folderId); refreshCloud(); notice("File moved.") }
+    fun removeCloud(id: String) = guarded { graph.api.removeCloud(signedIdentity().token, id); refreshCloud(); notice("Removed from Quanta Cloud.") }
     fun saveProfile(name: String) = guarded {
-        val identity = ensureIdentity(); val profile = graph.api.updateProfile(identity.token, name)
-        graph.repository.cloudIdentity(identity.copy(name = profile.name)); graph.repository.preferences { it.copy(displayName = profile.name) }
-        notice("Profile saved.")
+        notice("Your profile name comes from your Google account.")
     }
     fun restoreProfile(token: String) = guarded {
         graph.api.urls.profileToken(token.trim())
-        val profile = graph.api.profile(token.trim())
-        graph.repository.cloudIdentity(CloudIdentity(token.trim(), profile.id, profile.name)); graph.repository.preferences { it.copy(displayName = profile.name) }
+        if (graph.accounts.currentUser == null) { openSettings(); notice("Sign in before connecting your previous Cloud library."); return@guarded }
+        graph.repository.preserveLegacyToken(token.trim())
+        graph.accounts.ensureCloudIdentity(graph.repository, graph.api, force = true)
         browseCloud(null, "My Cloud"); notice("Your Quanta Cloud is connected.")
+    }
+    fun signIn(activity: Activity) = viewModelScope.launch {
+        if (mutable.value.authLoading) return@launch
+        mutable.update { it.copy(authLoading = true, authError = null) }
+        try {
+            graph.accounts.signIn(activity)
+            val identity = signedIdentity()
+            mutable.update { it.copy(authSignedIn = true, cloud = app.quantashare.android.network.CloudListing(), cloudFolderId = null, cloudFolderName = "My Cloud") }
+            refreshCloud(); notice("Welcome, ${identity.name.ifBlank { "you’re signed in" }}.")
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: GetCredentialCancellationException) { notice("Sign-in cancelled. Try again whenever you’re ready.") }
+        catch (_: Exception) {
+            mutable.update { it.copy(authSignedIn = graph.accounts.currentUser != null, authError = if (!graph.accounts.configured) "Google sign-in is not configured in this build yet." else "Sign-in could not finish. Check your connection and try again.") }
+        } finally { mutable.update { it.copy(authLoading = false) } }
+    }
+    fun signOut(activity: Activity) = viewModelScope.launch {
+        if (mutable.value.authLoading) return@launch
+        mutable.update { it.copy(authLoading = true, authError = null) }
+        cloudCheck?.cancel()
+        try {
+            val identity = graph.repository.state.value.cloudIdentity
+            if (identity?.firebaseUid != null) {
+                try { kotlinx.coroutines.withTimeoutOrNull(3_000) { graph.api.firebaseLogout(identity.token) } }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { /* An offline session still expires at its original Firebase expiry. */ }
+            }
+            graph.accounts.signOut(activity)
+            notice("Signed out. Sign in with the same Google account to restore your Cloud.")
+        } finally {
+            graph.accounts.clearSession()
+            withContext(kotlinx.coroutines.NonCancellable) {
+                graph.repository.cloudIdentity(null)
+                graph.repository.preferences { it.copy(displayName = "") }
+                mutable.update { it.copy(authSignedIn = false, authLoading = false, cloud = app.quantashare.android.network.CloudListing(), cloudFolderId = null, cloudFolderName = "My Cloud", cloudLoading = false, cloudError = null) }
+            }
+        }
     }
 }

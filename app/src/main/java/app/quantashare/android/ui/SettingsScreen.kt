@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -22,16 +21,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,37 +37,42 @@ import app.quantashare.android.data.AppTheme
 import app.quantashare.android.data.Preferences
 import app.quantashare.android.data.CloudIdentity
 
-@Composable fun SettingsScreen(preferences: Preferences, actions: AppActions, canLock: Boolean, canClear: Boolean, info: (String) -> Unit, reset: () -> Unit, identity: CloudIdentity? = null) {
+@Composable fun SettingsScreen(preferences: Preferences, actions: AppActions, canLock: Boolean, canClear: Boolean, info: (String) -> Unit, reset: () -> Unit, identity: CloudIdentity? = null, authLoading: Boolean = false, authError: String? = null) {
     val colors = MaterialTheme.colorScheme
-    var name by rememberSaveable(identity?.id, identity?.name) { mutableStateOf(identity?.name ?: preferences.displayName) }
-    var recoveryOpen by rememberSaveable { mutableStateOf(false) }
-    var recovery by rememberSaveable { mutableStateOf("") }
+    val signedIn = identity?.firebaseUid != null
     LazyColumn(contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Eyebrow("YOUR SPACE IN QUANTA CLOUD", QuantaIcons.Profile)
-                Text(identity?.name?.takeIf { it.isNotBlank() }?.let { "Hi, $it." } ?: "Make it yours.", style = MaterialTheme.typography.headlineLarge)
-                Text("Your preferences, your sharing style, your Quanta Cloud.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text(if (signedIn) identity?.name?.takeIf { it.isNotBlank() }?.let { "Hi, $it." } ?: "Your account." else "Your Cloud,\nwherever you go.", style = MaterialTheme.typography.headlineLarge)
+                Text("Sign in with Google to keep your uploads together across devices.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                OutlinedTextField(name, { name = it.take(80) }, Modifier.fillMaxWidth().testTag("profile.name"), label = { Text("Your name") },
-                    placeholder = { Text("How should we call you?") }, singleLine = true, shape = RoundedCornerShape(18.dp), leadingIcon = { Icon(QuantaIcons.Profile, null) })
-                Button({ actions.saveProfile(name) }, Modifier.fillMaxWidth().testTag("profile.save")) { Text("Save profile") }
+                if (signedIn) {
+                    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(24.dp), color = colors.surfaceContainerLow, border = BorderStroke(1.dp, colors.outlineVariant)) {
+                        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            ProfileAvatar(identity?.name, identity?.photoUrl, Modifier.size(52.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(identity?.name?.ifBlank { "Google account" } ?: "Google account", style = MaterialTheme.typography.titleMedium)
+                                Text("Connected with Google", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    TextButton(actions.signOut, Modifier.fillMaxWidth().testTag("profile.signOut"), enabled = !authLoading) { Text(if (authLoading) "Signing out…" else "Sign out") }
+                } else {
+                    Button(actions.signIn, Modifier.fillMaxWidth().testTag("profile.signIn"), enabled = !authLoading) {
+                        Icon(QuantaIcons.Profile, null, Modifier.size(20.dp)); Spacer(Modifier.size(10.dp))
+                        Text(if (authLoading) "Signing in…" else "Sign in with Google")
+                    }
+                    Text("Your Google name and photo appear in the app. Sign in again to restore your Cloud files.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                authError?.let { NoticeCard(it, error = true) }
                 SettingsGroup {
-                    SettingSwitch("Share with my name", "Show your name on new links. Turn off to share anonymously.", QuantaIcons.Profile, preferences.shareWithName, { value -> actions.preferences { it.copy(shareWithName = value) } }, tag = "profile.shareName")
+                    SettingSwitch("Share with my name", "Show your Google name on new links. Turn off to share anonymously.", QuantaIcons.Profile, preferences.shareWithName, { value -> actions.preferences { it.copy(shareWithName = value) } }, enabled = signedIn, tag = "profile.shareName")
                     HorizontalDivider(color = colors.outlineVariant)
                     SettingSwitch("Save uploads to Cloud", "Keep files in your personal cloud for easy access later.", QuantaIcons.Cloud, preferences.saveToCloud, { value -> actions.preferences { it.copy(saveToCloud = value) } }, tag = "profile.saveCloud")
-                }
-                SettingsGroup { SettingLink("Connect your Cloud on another device", "Use your private recovery key in the app or on the web.", QuantaIcons.Lock, { recoveryOpen = !recoveryOpen }) }
-                if (recoveryOpen) {
-                    NoticeCard("Your recovery key opens your entire Quanta Cloud. Keep it private and save it somewhere safe.")
-                    identity?.let {
-                        TextButton({ actions.copyRecovery(it.token) }, Modifier.fillMaxWidth()) { Icon(QuantaIcons.Copy, null, Modifier.size(17.dp)); Spacer(Modifier.size(8.dp)); Text("Copy my recovery key") }
-                    }
-                    OutlinedTextField(recovery, { recovery = it.trim().take(43) }, Modifier.fillMaxWidth(), label = { Text("Recovery key from another device") }, singleLine = true, shape = RoundedCornerShape(18.dp))
-                    TextButton({ actions.restoreProfile(recovery); recovery = "" }, Modifier.fillMaxWidth(), enabled = recovery.length == 43) { Text("Connect existing Cloud") }
                 }
             }
         }
@@ -109,8 +108,6 @@ import app.quantashare.android.data.CloudIdentity
                     SettingSwitch("Unmetered network only", "Wait for Wi-Fi or another unmetered connection.", QuantaIcons.Wifi, preferences.wifiOnly, { value -> actions.preferences { it.copy(wifiOnly = value) } }, tag = "settings.wifi")
                     HorizontalDivider(color = colors.outlineVariant)
                     SettingSwitch("One link for a batch", "Group selected files into a swipeable collection.", QuantaIcons.Library, preferences.batchUpload, { value -> actions.preferences { it.copy(batchUpload = value) } }, tag = "settings.batch")
-                    HorizontalDivider(color = colors.outlineVariant)
-                    SettingSwitch("Short links", "Use a compact Quanta link when sharing.", QuantaIcons.Link, preferences.shortUrls, { value -> actions.preferences { it.copy(shortUrls = value) } }, tag = "settings.shortUrls")
                 }
             }
         }

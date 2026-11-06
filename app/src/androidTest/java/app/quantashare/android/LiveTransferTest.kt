@@ -30,7 +30,7 @@ class LiveTransferTest {
         val context = compose.activity
         val launchIntent = context.intent
         val graph = (context.application as QuantaApplication).graph
-        runBlocking { graph.repository.awaitLoaded(); graph.repository.reset(); graph.repository.preferences { it.copy(theme = AppTheme.LIGHT, protectScreens = false, reduceMotion = true) } }
+        runBlocking { graph.repository.awaitLoaded(); graph.repository.reset(); graph.repository.preferences { it.copy(theme = AppTheme.LIGHT, protectScreens = false, reduceMotion = true, saveToCloud = false, batchUpload = false) } }
         val root = File(context.filesDir, "qa").apply { mkdirs() }
         File(root, "live-result.json").delete()
         val source = File(root, "quanta-android-validation-${UUID.randomUUID()}.bin")
@@ -49,7 +49,7 @@ class LiveTransferTest {
         val uploaded = graph.repository.state.value.records.first { it.kind == TransferKind.UPLOAD }
         check(uploaded.status == TransferStatus.COMPLETE) { "Native upload failed: ${uploaded.errorCode}: ${uploaded.error}" }
         result.writeText("""{"status":"uploaded","name":"${source.name}","file_id":"${checkNotNull(uploaded.fileId)}","upload_id":"${uploaded.uploadId.orEmpty()}"}""")
-        compose.waitUntil(30_000) { graph.repository.record(uploaded.id)?.let { it.cloudSaved && it.uploadToken == null && !graph.cache.exists(it.id) } == true }
+        compose.waitUntil(30_000) { graph.repository.record(uploaded.id)?.let { !it.saveToCloud && it.uploadToken == null && !graph.cache.exists(it.id) } == true }
         check(uploaded.sha256 == sha)
         val token = checkNotNull(uploaded.shareToken)
         val file = runBlocking { graph.api.share(token) }
@@ -61,7 +61,7 @@ class LiveTransferTest {
         check(downloaded.status == TransferStatus.COMPLETE) { "Native download failed: ${downloaded.errorCode}: ${downloaded.error}" }
         check(target.length() == bytes.size.toLong() && MessageDigest.getInstance("SHA-256").digest(target.readBytes()).hex() == sha)
         check(!graph.cache.exists(downloaded.id))
-        result.writeText("""{"status":"passed","name":"${source.name}","file_id":"${uploaded.fileId}","upload_id":"${uploaded.uploadId.orEmpty()}","sdk":${Build.VERSION.SDK_INT},"bytes":${bytes.size},"sha256":"$sha","upload_parts":${uploaded.nextPart},"cloud_saved":true,"bounded_download":true,"private_cache_cleared":true,"scope":"Real synthetic anonymous upload and download from Android; no admin credentials."}""")
+        result.writeText("""{"status":"passed","name":"${source.name}","file_id":"${uploaded.fileId}","upload_id":"${uploaded.uploadId.orEmpty()}","sdk":${Build.VERSION.SDK_INT},"bytes":${bytes.size},"sha256":"$sha","upload_parts":${uploaded.nextPart},"cloud_saved":false,"bounded_download":true,"private_cache_cleared":true,"scope":"Real synthetic anonymous sharing and download from Android; authenticated Cloud is validated separately."}""")
         } finally {
             // ActivityScenario matches lifecycle callbacks against its launch intent.
             // MainActivity correctly replaces that intent when accepting a new share.

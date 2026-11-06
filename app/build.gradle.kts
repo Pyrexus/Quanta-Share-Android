@@ -7,6 +7,11 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Unconfigured development/CI builds still work; cloud sign-in explains the missing setup.
+if (file("google-services.json").exists() || file("src/debug/google-services.json").exists() || file("src/release/google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 val signingProperties = Properties().apply {
     val localSigning = rootProject.file(".signing/signing.properties")
     if (localSigning.exists()) localSigning.inputStream().use { load(it) }
@@ -76,6 +81,11 @@ dependencies {
     implementation(libs.compose.animation)
     implementation(libs.compose.tooling.preview)
     implementation(libs.coroutines.android)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
     implementation(libs.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.zxing)

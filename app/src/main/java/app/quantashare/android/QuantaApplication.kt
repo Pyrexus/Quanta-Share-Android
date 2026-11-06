@@ -9,6 +9,7 @@ import app.quantashare.android.network.UrlPolicy
 import app.quantashare.android.security.AndroidVaultKey
 import app.quantashare.android.security.EncryptedFileCache
 import app.quantashare.android.security.VaultCipher
+import app.quantashare.android.security.GoogleAccountManager
 import app.quantashare.android.transfer.AndroidContentAccess
 import app.quantashare.android.transfer.TransferCoordinator
 import app.quantashare.android.transfer.TransferEngine
@@ -36,10 +37,11 @@ class AppGraph(application: Application) {
     val repository = TransferRepository(application.noBackupFilesDir.resolve("vault"), vault, scope)
     val cache = EncryptedFileCache(application.noBackupFilesDir.resolve("transfers"), vault)
     val api = QuantaApi(UrlPolicy(BuildConfig.API_ORIGIN))
+    val accounts = GoogleAccountManager(application)
     val content = AndroidContentAccess(application.contentResolver)
-    val engine = TransferEngine(repository, cache, api, content)
+    val engine = TransferEngine(repository, cache, api, content, refreshCloudIdentity = { accounts.ensureCloudIdentity(repository, api) })
     val notifications = TransferNotifications(application, repository)
-    val transfers = TransferCoordinator(application, repository, cache, engine, api, content, notifications, scope)
+    val transfers = TransferCoordinator(application, repository, cache, engine, api, content, notifications, scope, refreshCloudIdentity = { accounts.ensureCloudIdentity(repository, api) })
     fun sealSavedState(value: String): String = Base64.getEncoder().encodeToString(vault.encrypt(value.toByteArray(Charsets.UTF_8), "quanta:pending-picker:v1"))
     fun openSavedState(value: String): String {
         require(value.length < 65536)

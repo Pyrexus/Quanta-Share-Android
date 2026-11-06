@@ -175,7 +175,8 @@ class MainActivity : FragmentActivity() {
         if (!model.hasHandledLaunchIntent) { model.hasHandledLaunchIntent = true; handleIncoming(intent) }
     }
     private fun actions() = AppActions(
-        chooseFiles = { if (safeToInteract()) requestPicker("upload") }, openReceive = model::openReceive, editReceive = model::editReceive,
+        chooseFiles = { if (safeToInteract() && model.canChooseFiles()) requestPicker("upload") }, openReceive = model::openReceive, editReceive = model::editReceive,
+        chooseCloudFiles = { if (safeToInteract()) model.prepareCloudUpload { requestPicker("upload") } },
         inspectLink = model::inspectLink, dismissReceive = model::dismissReceive,
         pasteLink = {
             val clipboard = getSystemService(ClipboardManager::class.java)
@@ -203,6 +204,8 @@ class MainActivity : FragmentActivity() {
             }
         },
         saveQr = { url -> if (safeToInteract() && model.graph.api.urls.isShareLink(url)) { pendingQrUrl = url; qrPicker.launch("Quanta-Share-QR.png") } },
+        signIn = { if (safeToInteract()) model.signIn(this) }, signOut = { if (safeToInteract()) model.signOut(this) }, openSettings = model::openSettings,
+        sortCloud = model::sortCloud,
     )
     private fun safeToInteract(): Boolean = !model.state.value.preferences.appLock || unlocked.value
     private fun requestPicker(kind: String) {
