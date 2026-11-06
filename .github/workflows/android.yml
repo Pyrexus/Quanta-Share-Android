@@ -140,7 +140,7 @@ jobs:
           heap-size: 256M
           disk-size: 2048M
           disable-animations: true
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none
           script: bash scripts/device-verification.sh
         env:
           LIVE_API: ${{ inputs.live_api || false }}

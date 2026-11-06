@@ -1,0 +1,29 @@
+{
+  "version": "1.3.0",
+  "version_code": 6,
+  "date": "2026-11-06",
+  "android_build_commit": "d7da07a",
+  "android_ci": "https://github.com/Pyrexus/Quanta-Share-Android/actions/runs/42244716335",
+  "build_job": "passed",
+  "unit_tests": { "passed": 61, "failures": 0 },
+  "device_tests": { "passed": 13, "failures": 0, "skipped": 0 },
+  "lint": "debug and release passed",
+  "firebase_release_configuration": "passed",
+  "apk_sha256": "727758e9fa8d2719ad79f8637a692e8331373a556b1ef10d6664f5cf770dda6e",
+  "signing_certificate_sha256": "9ca95a2d1bbf6121e3775611a7ff0850d6b71e987b85488c46f6b93269510fd4",
+  "live_transfer": {
+    "status": "passed",
+    "bytes": 67112963,
+    "upload_parts": 9,
+    "upload_ms": 171310,
+    "sha256": "d6f604798fd255785f5a29eb63c5ee54080a43b5503165a049c15ef8c380de10",
+    "verified_range_download": true,
+    "private_cache_cleared": true,
+    "scope": "Synthetic anonymous upload/download through the real Android coordinator, HTTPS API, storage, and file provider. Google account consent is not part of this automated test."
+  },
+  "workflow_cleanup": "All 13 device tests and Gradle verification completed successfully. Emulator shutdown then hung at adb emu kill; the workflow was canceled after collecting passing reports and screenshots.",
+  "backend_commit": "b327725f1f6c371c66b3c0164cfea0cfc79f95f0",
+  "backend_ci": "https://github.com/Pyrexus/Quanta-Share/actions/runs/42242619959",
+  "backend_tests": { "passed": 354, "failures": 0 },
+  "backend_worker_version": "3f1b78ff-fd4b-424c-aa51-db5c15e51694"
+}
