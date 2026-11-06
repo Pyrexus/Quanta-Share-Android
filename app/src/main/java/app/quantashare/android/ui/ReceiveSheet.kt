@@ -22,6 +22,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -41,6 +46,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun ReceiveSheet(state: ReceiveState, actions: AppActions) {
+    var preview by remember(state.token) { mutableStateOf(false) }
     ModalBottomSheet(actions.dismissReceive, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
             Eyebrow("SOMEONE SENT YOU SOMETHING GOOD", QuantaIcons.Download)
@@ -63,7 +69,8 @@ import kotlinx.coroutines.launch
                         Text("${FileRules.size(file.size)} · ${FileRules.kind(file.name, file.mime)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                MediaPreview(file.name, file.mime, file.size, state.token)
+                TextButton({ preview = !preview }) { Icon(if (preview) QuantaIcons.Close else QuantaIcons.Play, null, Modifier.size(18.dp)); Text(if (preview) "Close preview" else "Preview file", Modifier.padding(start = 8.dp)) }
+                if (preview) MediaPreview(file.name, file.mime, file.size, state.token)
                 Button({ state.token?.let { actions.download(it, file) } }, Modifier.fillMaxWidth().height(54.dp).testTag("receive.download"), enabled = !state.loading) {
                     Icon(QuantaIcons.Download, null, Modifier.size(19.dp)); Spacer(Modifier.size(10.dp)); Text("Save file")
                 }
@@ -79,29 +86,23 @@ import kotlinx.coroutines.launch
 }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun IncomingFilesSheet(files: List<SelectedFile>, confirm: () -> Unit, dismiss: () -> Unit, preferences: Preferences = Preferences(), actions: AppActions = AppActions(), submitting: Boolean = false) {
+    var previewUri by remember(files) { mutableStateOf<String?>(null) }
     ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
             Eyebrow("FROM ANOTHER APP, WITH YOUR SAY-SO", QuantaIcons.Upload)
             Text("Ready to share?", style = MaterialTheme.typography.headlineMedium)
             Text("${files.size} file${if (files.size == 1) "" else "s"} selected. ${if (files.size > 1 && preferences.batchUpload) "One link, one beautiful collection." else "A private link for each file."}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val pager = rememberPagerState(pageCount = { files.size })
-            HorizontalPager(pager, Modifier.fillMaxWidth().height(200.dp), pageSpacing = 14.dp) { index ->
-                val file = files[index]
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MediaPreview(file.name, file.mime, file.size, sourceUri = file.uri, thumbnail = true)
-                    Text(file.name, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            files.forEach { file ->
+                Surface(onClick = { previewUri = if (previewUri == file.uri) null else file.uri }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FileBadge(file.name, file.mime)
+                        Column(Modifier.weight(1f)) { Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 2); Text("${FileRules.size(file.size)} · Tap to preview", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        Icon(if (previewUri == file.uri) QuantaIcons.Close else QuantaIcons.Play, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
+                if (previewUri == file.uri) MediaPreview(file.name, file.mime, file.size, sourceUri = file.uri)
             }
-            if (files.size > 1) Text("${pager.currentPage + 1} / ${files.size} · Swipe to see your files", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            files.take(3).forEach { file ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FileBadge(file.name, file.mime)
-                    Column(Modifier.weight(1f)) { Text(file.name, style = MaterialTheme.typography.titleSmall, maxLines = 2); Text(FileRules.size(file.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-            }
-            if (files.size > 3) Text("And ${files.size - 3} more", style = MaterialTheme.typography.bodySmall)
             if (files.size > 1) UploadOption("Batch upload", "One link with a swipeable gallery", preferences.batchUpload) { value -> actions.preferences { it.copy(batchUpload = value) } }
-            UploadOption("Short link", "A compact link, ready to share", preferences.shortUrls) { value -> actions.preferences { it.copy(shortUrls = value) } }
             UploadOption("Save to Quanta Cloud", "Keep these files in your personal cloud", preferences.saveToCloud) { value -> actions.preferences { it.copy(saveToCloud = value) } }
             UploadOption(if (preferences.displayName.isNotBlank()) "Share as ${preferences.displayName}" else "Share with your name", if (preferences.displayName.isBlank()) "Set your name in Profile first" else "Turn off to share anonymously", preferences.shareWithName, preferences.displayName.isNotBlank()) { value -> actions.preferences { it.copy(shareWithName = value) } }
             Button(confirm, Modifier.fillMaxWidth().height(54.dp).testTag("incoming.confirm"), enabled = !submitting) {

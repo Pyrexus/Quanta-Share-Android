@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.dp
 
 /** Small original line icons; vectors stay crisp at any display density. */
 object QuantaIcons {
+    val Sort = icon("Sort files") { moveTo(4f, 6f); lineTo(20f, 6f); moveTo(4f, 12f); lineTo(15f, 12f); moveTo(4f, 18f); lineTo(10f, 18f) }
     val Cloud = icon("Quanta Cloud") { moveTo(7f, 19f); curveTo(0f, 19f, 0f, 9f, 7f, 9f); curveTo(7f, 1f, 19f, 1f, 19f, 10f); curveTo(26f, 10f, 25f, 19f, 19f, 19f); lineTo(7f, 19f) }
     val Profile = icon("Profile") { moveTo(17f, 7f); curveTo(17f, 13.7f, 7f, 13.7f, 7f, 7f); curveTo(7f, .3f, 17f, .3f, 17f, 7f); moveTo(3f, 22f); lineTo(3f, 19f); curveTo(3f, 11f, 21f, 11f, 21f, 19f); lineTo(21f, 22f) }
     val Folder = icon("Folder") { moveTo(3f, 5f); lineTo(10f, 5f); lineTo(12f, 8f); lineTo(21f, 8f); lineTo(21f, 20f); lineTo(3f, 20f); close() }

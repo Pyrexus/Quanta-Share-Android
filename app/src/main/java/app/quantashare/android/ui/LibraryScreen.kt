@@ -106,7 +106,7 @@ import kotlinx.coroutines.withContext
                         FileBadge(record.name, record.mime)
                         IconButton({ favorite(record.id) }, Modifier.size(48.dp)) { Icon(QuantaIcons.Star, if (record.favorite) "Unfavorite ${record.name}" else "Favorite ${record.name}", tint = if (record.favorite) colors.primary else colors.onSurfaceVariant, modifier = Modifier.size(19.dp)) }
                     }
-                    Text(record.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(record.name, Modifier.height(42.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Icon(if (record.kind == TransferKind.UPLOAD) QuantaIcons.Link else QuantaIcons.Check, null, Modifier.size(13.dp), tint = colors.primary)
@@ -119,15 +119,17 @@ import kotlinx.coroutines.withContext
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun FileDetailsSheet(record: TransferRecord, dismiss: () -> Unit, actions: AppActions, remove: (String) -> Unit, useShortUrls: Boolean = true) {
+@Composable fun FileDetailsSheet(record: TransferRecord, dismiss: () -> Unit, actions: AppActions, remove: (String) -> Unit) {
+    var preview by remember(record.id) { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            FileBadge(record.name, record.mime, large = true)
+            Surface(onClick = { preview = !preview }, shape = RoundedCornerShape(22.dp), color = Color.Transparent) { FileBadge(record.name, record.mime, large = true) }
             Text(record.name, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.testTag("details.name"))
             Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)} · ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(record.createdAt))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            MediaPreview(record.name, record.mime, record.size, record.shareToken, if (record.kind == TransferKind.DOWNLOAD) record.destinationUri else null)
-            val shareUrl = if (record.batchId != null && record.collectionUrl == null) null else if (record.collectionUrl != null) (if (useShortUrls) record.collectionShortUrl ?: record.collectionUrl else record.collectionUrl)
-                else (if (useShortUrls) record.shortUrl ?: record.shareUrl else record.shareUrl)
+            TextButton({ preview = !preview }) { Icon(if (preview) QuantaIcons.Close else QuantaIcons.Play, null, Modifier.size(17.dp)); Text(if (preview) "Close preview" else "Preview file", Modifier.padding(start = 7.dp)) }
+            if (preview) MediaPreview(record.name, record.mime, record.size, record.shareToken, if (record.kind == TransferKind.DOWNLOAD) record.destinationUri else record.localUri)
+            val shareUrl = if (record.batchId != null && record.collectionUrl == null) null else if (record.collectionUrl != null) record.collectionShortUrl ?: record.collectionUrl
+                else record.shortUrl ?: record.shareUrl
             if (record.batchId != null && record.collectionUrl == null) NoticeCard("Your file is uploaded. The collection link appears when every file is ready.", action = { TextButton(actions.refreshCloud) { Text("Refresh") } })
             shareUrl?.let { url ->
                 if (record.collectionUrl != null) Eyebrow("ONE LINK FOR YOUR COLLECTION", QuantaIcons.Grid)

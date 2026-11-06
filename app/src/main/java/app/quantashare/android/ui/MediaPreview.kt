@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -66,8 +67,23 @@ import kotlinx.coroutines.withContext
 /** Native, inline previews use only the trusted Quanta origin or a user-selected content URI. */
 @Composable fun MediaPreview(name: String, mime: String, size: Long, token: String? = null, sourceUri: String? = null, thumbnail: Boolean = false) {
     val context = LocalContext.current
+    val graph = (context.applicationContext as QuantaApplication).graph
+    var localFailed by remember(token, sourceUri) { mutableStateOf(false) }
+    val source by produceState<Pair<Boolean, String?>>(false to null, token, sourceUri, localFailed) {
+        val candidate = if (localFailed) null else sourceUri ?: token?.let { graph.repository.localSource(it) }
+        value = true to withContext(Dispatchers.IO) {
+            candidate?.takeIf { uri -> Uri.parse(uri).scheme == "content" && runCatching { context.contentResolver.openInputStream(Uri.parse(uri))?.use { it.read(); true } == true }.getOrDefault(false) }
+        }
+    }
+    if (!source.first) {
+        Box(Modifier.fillMaxWidth().then(if (thumbnail) Modifier.fillMaxSize() else Modifier.height(120.dp)).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) { FileBadge(name, mime, large = true) }
+    } else MediaPreviewContent(name, mime, size, token, source.second, thumbnail) { if (source.second != null && token != null) localFailed = true }
+}
+
+@Composable private fun MediaPreviewContent(name: String, mime: String, size: Long, token: String?, sourceUri: String?, thumbnail: Boolean, localFailure: () -> Unit) {
+    val context = LocalContext.current
     val api = (context.applicationContext as QuantaApplication).graph.api
-    val source = sourceUri ?: token?.let { api.urls.previewUrl(it).toString() } ?: return
+    val source = sourceUri ?: token?.let { api.urls.previewUrl(it).toString() } ?: run { FileBadge(name, mime, large = true); return }
     val kind = FileRules.kind(name, mime)
     when {
         kind == "Image" && !thumbnail && Build.VERSION.SDK_INT >= 28 && (mime == "image/gif" || name.endsWith(".gif", true)) -> AnimatedImagePreview(source, sourceUri, token)
@@ -76,12 +92,20 @@ import kotlinx.coroutines.withContext
             val bitmap by produceState<Bitmap?>(null, source) {
                 value = withContext(Dispatchers.IO) {
                     runCatching {
-                        val bytes = if (sourceUri != null) context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { input ->
-                            val output = java.io.ByteArrayOutputStream(); val buffer = ByteArray(64 * 1024)
-                            while (output.size() <= 32 * 1024 * 1024) { val read = input.read(buffer); if (read < 0) break; output.write(buffer, 0, read) }
-                            require(output.size() <= 32 * 1024 * 1024); output.toByteArray()
-                        } ?: error("Unavailable")
-                            else api.previewBytes(checkNotNull(token), if (thumbnail) 10 * 1024 * 1024 else 32 * 1024 * 1024)
+                        if (sourceUri != null) {
+                            val local = runCatching {
+                                if (thumbnail && Build.VERSION.SDK_INT >= 29) context.contentResolver.loadThumbnail(Uri.parse(sourceUri), android.util.Size(512, 512), null)
+                                else {
+                                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                    context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                                    val options = BitmapFactory.Options().apply { inSampleSize = (maxOf(bounds.outWidth, bounds.outHeight) / if (thumbnail) 512 else 2048).coerceAtLeast(1) }
+                                    context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { BitmapFactory.decodeStream(it, null, options) } ?: error("Unavailable")
+                                }
+                            }.getOrNull()
+                            if (local != null) return@runCatching local
+                            if (token == null) error("Unavailable")
+                        }
+                        val bytes = api.previewBytes(checkNotNull(token), if (thumbnail) 10 * 1024 * 1024 else 32 * 1024 * 1024)
                         try {
                             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -95,8 +119,8 @@ import kotlinx.coroutines.withContext
             var zoom by remember(source) { mutableFloatStateOf(1f) }
             var pan by remember(source) { mutableStateOf(Offset.Zero) }
             val transform = rememberTransformableState { factor, movement, _ -> zoom = (zoom * factor).coerceIn(1f, 5f); pan = if (zoom <= 1f) Offset.Zero else pan + movement }
-            Box(Modifier.fillMaxWidth().height(if (thumbnail) 150.dp else 300.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
-                bitmap?.let { Image(it.asImageBitmap(), "Preview of $name", Modifier.fillMaxWidth().height(if (thumbnail) 150.dp else 300.dp)
+            Box(Modifier.fillMaxWidth().then(if (thumbnail) Modifier.fillMaxSize() else Modifier.height(300.dp)).clip(RoundedCornerShape(if (thumbnail) 0.dp else 20.dp)).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
+                bitmap?.let { Image(it.asImageBitmap(), "Preview of $name", Modifier.fillMaxWidth().then(if (thumbnail) Modifier.fillMaxSize() else Modifier.height(300.dp))
                     .then(if (thumbnail) Modifier else Modifier.transformable(transform)).graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = pan.x; translationY = pan.y }, contentScale = if (thumbnail) ContentScale.Crop else ContentScale.Fit) }
                     ?: if (failed) { FileBadge(name, mime, large = true) } else { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
             }
@@ -110,7 +134,7 @@ import kotlinx.coroutines.withContext
             DisposableEffect(player) {
                 player.setMediaController(controller); controller.setAnchorView(player)
                 player.setVideoURI(Uri.parse(source))
-                player.setOnErrorListener { _, _, _ -> failed = true; true }
+                player.setOnErrorListener { _, _, _ -> failed = true; localFailure(); true }
                 onDispose { player.stopPlayback() }
             }
             Box(Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
@@ -129,8 +153,8 @@ import kotlinx.coroutines.withContext
                 runCatching {
                     player.setDataSource(context, Uri.parse(source)); player.setOnPreparedListener { ready = true; duration = it.duration.coerceAtLeast(1) }
                     player.setOnCompletionListener { playing = false; position = 0 }
-                    player.setOnErrorListener { _, _, _ -> failed = true; true }; player.prepareAsync()
-                }.onFailure { failed = true }
+                    player.setOnErrorListener { _, _, _ -> failed = true; localFailure(); true }; player.prepareAsync()
+                }.onFailure { failed = true; localFailure() }
                 onDispose { player.release() }
             }
             LaunchedEffect(playing) { while (playing) { position = runCatching { player.currentPosition }.getOrDefault(0); delay(400) } }
@@ -163,8 +187,7 @@ import kotlinx.coroutines.withContext
     val drawable by produceState<Drawable?>(null, source) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val bytes = if (sourceUri != null) context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { readPreview(it, 32 * 1024 * 1024) } ?: error("Unavailable")
-                    else api.previewBytes(checkNotNull(token))
+                val bytes = sourcePreviewBytes(context, sourceUri, token, 32 * 1024 * 1024)
                 ImageDecoder.decodeDrawable(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { decoder, info, _ ->
                     val largest = maxOf(info.size.width, info.size.height)
                     if (largest > 2048) decoder.setTargetSize((info.size.width.toLong() * 2048 / largest).toInt().coerceAtLeast(1), (info.size.height.toLong() * 2048 / largest).toInt().coerceAtLeast(1))
@@ -185,8 +208,7 @@ import kotlinx.coroutines.withContext
     val text by produceState<String?>(null, source) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val bytes = if (sourceUri != null) context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { readPreview(it, 128 * 1024) } ?: error("Unavailable")
-                    else api.previewBytes(checkNotNull(token), 128 * 1024)
+                val bytes = sourcePreviewBytes(context, sourceUri, token, 128 * 1024)
                 try { bytes.toString(Charsets.UTF_8) } finally { bytes.fill(0) }
             }.getOrElse { "Download this document to open the full preview." }
         }
@@ -202,6 +224,14 @@ private fun readPreview(input: java.io.InputStream, maximum: Int): ByteArray {
     return output.toByteArray()
 }
 
+private fun sourcePreviewBytes(context: android.content.Context, sourceUri: String?, token: String?, maximum: Int): ByteArray {
+    if (sourceUri != null) {
+        val local = runCatching { context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { readPreview(it, maximum) } ?: error("Unavailable") }.getOrNull()
+        if (local != null) return local
+    }
+    return (context.applicationContext as QuantaApplication).graph.api.previewBytes(checkNotNull(token), maximum)
+}
+
 @Composable private fun PdfPreview(source: String, sourceUri: String?, token: String?) {
     val context = LocalContext.current
     val api = (context.applicationContext as QuantaApplication).graph.api
@@ -215,10 +245,11 @@ private fun readPreview(input: java.io.InputStream, maximum: Int): ByteArray {
     LaunchedEffect(source) {
         withContext(Dispatchers.IO) {
             runCatching {
-                if (sourceUri != null) context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { input -> temp.outputStream().use { output ->
+                val copiedLocal = sourceUri != null && runCatching { context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { input -> temp.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024); var bytes = 0L
                     while (true) { val read = input.read(buffer); if (read < 0) break; bytes += read; require(bytes <= 512L * 1024 * 1024); output.write(buffer, 0, read) }
-                } } ?: kotlin.error("Unavailable") else api.previewFile(checkNotNull(token), temp)
+                } } ?: kotlin.error("Unavailable"); true }.getOrDefault(false)
+                if (!copiedLocal) api.previewFile(checkNotNull(token), temp)
                 ready = true
             }.onFailure { error = "This PDF could not be previewed. Download it to open." }
         }

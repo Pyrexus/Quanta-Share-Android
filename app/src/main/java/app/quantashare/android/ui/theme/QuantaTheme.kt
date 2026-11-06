@@ -31,11 +31,11 @@ val LocalOled = staticCompositionLocalOf { false }
 private val Sora = FontFamily(Font(R.font.sora), Font(R.font.sora, FontWeight.SemiBold), Font(R.font.sora, FontWeight.Bold))
 private val Inter = FontFamily(Font(R.font.inter), Font(R.font.inter, FontWeight.Medium), Font(R.font.inter, FontWeight.SemiBold))
 private val Type = Typography(
-    displaySmall = TextStyle(fontFamily = Sora, fontWeight = FontWeight.SemiBold, fontSize = 40.sp, lineHeight = 47.sp, letterSpacing = (-1.6).sp),
-    headlineLarge = TextStyle(fontFamily = Sora, fontWeight = FontWeight.SemiBold, fontSize = 32.sp, lineHeight = 40.sp, letterSpacing = (-1).sp),
-    headlineMedium = TextStyle(fontFamily = Sora, fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 34.sp, letterSpacing = (-0.7).sp),
+    displaySmall = TextStyle(fontFamily = Sora, fontWeight = FontWeight.Bold, fontSize = 38.sp, lineHeight = 45.sp, letterSpacing = (-1.6).sp),
+    headlineLarge = TextStyle(fontFamily = Sora, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 38.sp, letterSpacing = (-1).sp),
+    headlineMedium = TextStyle(fontFamily = Sora, fontWeight = FontWeight.Bold, fontSize = 25.sp, lineHeight = 32.sp, letterSpacing = (-0.7).sp),
     headlineSmall = TextStyle(fontFamily = Sora, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 29.sp, letterSpacing = (-0.5).sp),
-    titleLarge = TextStyle(fontFamily = Sora, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 26.sp, letterSpacing = (-0.4).sp),
+    titleLarge = TextStyle(fontFamily = Sora, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 26.sp, letterSpacing = (-0.4).sp),
     titleMedium = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 23.sp),
     titleSmall = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 21.sp),
     bodyLarge = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 25.sp),
@@ -46,22 +46,22 @@ private val Type = Typography(
     labelSmall = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
 )
 private val Light = lightColorScheme(
-    primary = Color(0xFF176B48), onPrimary = Color.White, primaryContainer = Color(0xFFD9EEC7), onPrimaryContainer = Color(0xFF18391F),
-    secondary = Color(0xFF4D6250), onSecondary = Color.White, secondaryContainer = Color(0xFFE6EDDE), onSecondaryContainer = Color(0xFF283B28),
-    tertiary = Color(0xFF796044), tertiaryContainer = Color(0xFFF4E8D5), onTertiaryContainer = Color(0xFF4A351B),
-    background = Color(0xFFF7F9F4), onBackground = Color(0xFF17251B), surface = Color(0xFFF7F9F4), onSurface = Color(0xFF17251B),
-    surfaceVariant = Color(0xFFE8EDE3), onSurfaceVariant = Color(0xFF536050), outline = Color(0xFF808D7D), outlineVariant = Color(0xFFDDE4D7),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFFFFFFF), surfaceContainer = Color(0xFFF0F4EB),
-    surfaceContainerHigh = Color(0xFFEAF0E4), surfaceContainerHighest = Color(0xFFE4EBDE), error = Color(0xFFAE302E), errorContainer = Color(0xFFFFEAE8), onErrorContainer = Color(0xFF7C2220),
+    primary = Color(0xFF3657D5), onPrimary = Color.White, primaryContainer = Color(0xFFE3E9FF), onPrimaryContainer = Color(0xFF203775),
+    secondary = Color(0xFF59637B), onSecondary = Color.White, secondaryContainer = Color(0xFFEBEEF6), onSecondaryContainer = Color(0xFF343D54),
+    tertiary = Color(0xFF7955BB), tertiaryContainer = Color(0xFFF0E7FF), onTertiaryContainer = Color(0xFF503278),
+    background = Color(0xFFF7F8FC), onBackground = Color(0xFF182238), surface = Color(0xFFF7F8FC), onSurface = Color(0xFF182238),
+    surfaceVariant = Color(0xFFEBEEF6), onSurfaceVariant = Color(0xFF606A7E), outline = Color(0xFF7F8A9F), outlineVariant = Color(0xFFDDE3EF),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color(0xFFF0F3FA),
+    surfaceContainerHigh = Color(0xFFEAF0FA), surfaceContainerHighest = Color(0xFFE1E8F5), error = Color(0xFFAE302E), errorContainer = Color(0xFFFFEAE8), onErrorContainer = Color(0xFF7C2220),
 )
 private val Oled = darkColorScheme(
-    primary = Color(0xFFC0EF8A), onPrimary = Color(0xFF152509), primaryContainer = Color(0xFF26371E), onPrimaryContainer = Color(0xFFD6EEC0),
-    secondary = Color(0xFFB8C9AB), onSecondary = Color(0xFF1B2515), secondaryContainer = Color(0xFF242C20), onSecondaryContainer = Color(0xFFDFE8D6),
-    tertiary = Color(0xFFE7C79B), tertiaryContainer = Color(0xFF34291D), onTertiaryContainer = Color(0xFFF4DEBD),
-    background = Color.Black, onBackground = Color(0xFFF1F4ED), surface = Color.Black, onSurface = Color(0xFFF1F4ED),
-    surfaceVariant = Color(0xFF232721), onSurfaceVariant = Color(0xFFAFB8A7), outline = Color(0xFF747E6C), outlineVariant = Color(0xFF2B3126),
-    surfaceContainerLowest = Color(0xFF090A09), surfaceContainerLow = Color(0xFF111310), surfaceContainer = Color(0xFF191C16),
-    surfaceContainerHigh = Color(0xFF21251D), surfaceContainerHighest = Color(0xFF2B3026), error = Color(0xFFFFB4AA), errorContainer = Color(0xFF3E1917), onErrorContainer = Color(0xFFFFDAD6),
+    primary = Color(0xFFA9BDFF), onPrimary = Color(0xFF122450), primaryContainer = Color(0xFF202E50), onPrimaryContainer = Color(0xFFDCE5FF),
+    secondary = Color(0xFFB8C3DC), onSecondary = Color(0xFF19243B), secondaryContainer = Color(0xFF222B3D), onSecondaryContainer = Color(0xFFDFE5F3),
+    tertiary = Color(0xFFD3B8FF), tertiaryContainer = Color(0xFF332645), onTertiaryContainer = Color(0xFFEFDFFF),
+    background = Color.Black, onBackground = Color(0xFFF2F5FC), surface = Color.Black, onSurface = Color(0xFFF2F5FC),
+    surfaceVariant = Color(0xFF242B39), onSurfaceVariant = Color(0xFFADB8CC), outline = Color(0xFF748198), outlineVariant = Color(0xFF293244),
+    surfaceContainerLowest = Color(0xFF090C12), surfaceContainerLow = Color(0xFF10151E), surfaceContainer = Color(0xFF191F2C),
+    surfaceContainerHigh = Color(0xFF232B3A), surfaceContainerHighest = Color(0xFF2B3547), error = Color(0xFFFFB4AA), errorContainer = Color(0xFF3E1917), onErrorContainer = Color(0xFFFFDAD6),
 )
 
 @Composable fun QuantaTheme(preferences: Preferences = Preferences(), content: @Composable () -> Unit) {

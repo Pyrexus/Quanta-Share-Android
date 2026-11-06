@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +37,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,13 +46,44 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.util.FileRules
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Composable fun ProfileAvatar(name: String?, photoUrl: String?, modifier: Modifier = Modifier) {
+    val bitmap by produceState<android.graphics.Bitmap?>(null, photoUrl) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val uri = java.net.URI(photoUrl ?: return@withContext null)
+                require(uri.scheme == "https" && uri.host?.endsWith(".googleusercontent.com") == true && uri.userInfo == null)
+                val connection = uri.toURL().openConnection() as javax.net.ssl.HttpsURLConnection
+                connection.connectTimeout = 5000; connection.readTimeout = 5000; connection.instanceFollowRedirects = false
+                try {
+                    require(connection.responseCode == 200)
+                    connection.inputStream.use { input ->
+                        val bytes = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)
+                        while (true) { val read = input.read(buffer); if (read < 0) break; require(bytes.size() + read <= 1024 * 1024); bytes.write(buffer, 0, read) }
+                        bytes.toByteArray().let { data -> android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size) }
+                    }
+                } finally { connection.disconnect() }
+            }.getOrNull()
+        }
+    }
+    Surface(modifier, shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+        Box(contentAlignment = Alignment.Center) {
+            bitmap?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Google profile photo", Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+                ?: name?.trim()?.firstOrNull()?.let { Text(it.uppercaseChar().toString(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                ?: Icon(QuantaIcons.Profile, "Open profile and settings", Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+    }
+}
 
 @Composable fun FileBadge(name: String, mime: String, modifier: Modifier = Modifier, large: Boolean = false) {
     val kind = FileRules.kind(name, mime)
     val colors = MaterialTheme.colorScheme
     val icon = if (mime == "application/x-quanta-collection") QuantaIcons.Grid else when (kind) { "Image" -> QuantaIcons.Image; "Video" -> QuantaIcons.Video; "Audio" -> QuantaIcons.Audio; else -> QuantaIcons.File }
-    val background = when (kind) { "Image" -> colors.primaryContainer; "Video" -> colors.tertiaryContainer; else -> colors.secondaryContainer }
-    val foreground = when (kind) { "Image" -> colors.onPrimaryContainer; "Video" -> colors.onTertiaryContainer; else -> colors.onSecondaryContainer }
+    val dark = app.quantashare.android.ui.theme.LocalOled.current
+    val background = when (kind) { "Image" -> colors.primaryContainer; "Video" -> colors.tertiaryContainer; "Audio" -> if (dark) Color(0xFF36283C) else Color(0xFFF6E8F8); "Document" -> if (dark) Color(0xFF23363C) else Color(0xFFE0F3F6); else -> if (dark) Color(0xFF362F22) else Color(0xFFF9EED9) }
+    val foreground = when (kind) { "Image" -> colors.onPrimaryContainer; "Video" -> colors.onTertiaryContainer; "Audio" -> if (dark) Color(0xFFE9B5EF) else Color(0xFF873D98); "Document" -> if (dark) Color(0xFF94DCE5) else Color(0xFF186F7C); else -> if (dark) Color(0xFFEAC991) else Color(0xFF8B6524) }
     Box(modifier.size(if (large) 72.dp else 48.dp).clip(RoundedCornerShape(if (large) 22.dp else 16.dp)).background(background), contentAlignment = Alignment.Center) {
         Icon(icon, null, Modifier.size(if (large) 32.dp else 23.dp), tint = foreground)
     }

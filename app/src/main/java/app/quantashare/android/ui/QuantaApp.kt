@@ -16,8 +16,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -47,11 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.AppState
+import app.quantashare.android.R
 import app.quantashare.android.data.AppTheme
 import app.quantashare.android.data.TransferKind
 import app.quantashare.android.data.TransferStatus
@@ -90,22 +96,22 @@ private enum class Tab(val label: String, val icon: ImageVector) {
                 topBar = {
                     TopAppBar(title = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary) { Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { Text("Q", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimary) } }
+                            androidx.compose.foundation.Image(painterResource(R.drawable.ic_quanta_mark), "Quanta Share", Modifier.size(32.dp))
                             Text("Quanta Share", style = MaterialTheme.typography.titleLarge)
                         }
                     }, actions = {
                         IconButton({ tabName = Tab.SETTINGS.name }, Modifier.testTag("nav.settings").semantics { contentDescription = "Open profile and settings" }) {
-                            val initial = state.cloudIdentity?.name?.trim()?.firstOrNull()?.uppercaseChar()
-                            if (initial != null) Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Text(initial.toString(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
-                            } else Icon(QuantaIcons.Profile, "Open profile and settings")
+                            ProfileAvatar(state.cloudIdentity?.name, state.cloudIdentity?.photoUrl, Modifier.size(32.dp))
                         }
                         IconButton({ actions.preferences { it.copy(theme = if (oled) AppTheme.LIGHT else AppTheme.OLED) } }, Modifier.testTag("theme.toggle")) { Icon(if (oled) QuantaIcons.Sun else QuantaIcons.Moon, if (oled) "Switch to light theme" else "Switch to OLED theme") }
-                    }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
+                    }, expandedHeight = 56.dp, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
                 }, bottomBar = {
-                    if (!wide) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
+                    if (!wide) Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .94f)).navigationBarsPadding()) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = .65f)))
+                        NavigationBar(Modifier.height(64.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .94f), tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
                         Tab.entries.filter { it != Tab.SETTINGS }.forEach { item -> NavigationBarItem(tab == item, { tabName = item.name }, icon = { Icon(item.icon, null, Modifier.size(23.dp)) }, label = { Text(item.label) },
                             modifier = Modifier.testTag("nav.${item.name.lowercase()}"), colors = NavigationBarItemDefaults.colors(selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer, indicatorColor = MaterialTheme.colorScheme.primaryContainer)) }
+                        }
                     }
                 }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
@@ -119,7 +125,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
                                 Tab.HOME -> HomeScreen(state.records, ui.service, actions.chooseFiles, { actions.openReceive("") }, { tabName = Tab.TRANSFERS.name }, { tabName = Tab.LIBRARY.name }, details, actions.refreshService)
                                 Tab.TRANSFERS -> TransfersScreen(state.records, actions.pause, actions.resume, cancel, details, actions.saveElsewhere, remove, actions.chooseFiles)
                                 Tab.LIBRARY -> CloudScreen(state, ui, actions, details)
-                                Tab.SETTINGS -> SettingsScreen(state.preferences, actions, canLock, canClear, { info = it }, { confirm = "reset" }, state.cloudIdentity)
+                                Tab.SETTINGS -> SettingsScreen(state.preferences, actions, canLock, canClear, { info = it }, { confirm = "reset" }, state.cloudIdentity, ui.authLoading, ui.authError)
                             }
                         }
                     }
@@ -129,7 +135,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     }
     if (ui.receive.open) ReceiveSheet(ui.receive, actions)
     if (ui.incomingFiles.isNotEmpty()) IncomingFilesSheet(ui.incomingFiles, actions.confirmIncoming, actions.dismissIncoming, state.preferences, actions, ui.incomingSubmitting)
-    detailsId?.let { id -> state.records.find { it.id == id }?.let { FileDetailsSheet(it, { detailsId = null }, actions, remove, state.preferences.shortUrls) } }
+    detailsId?.let { id -> state.records.find { it.id == id }?.let { FileDetailsSheet(it, { detailsId = null }, actions, remove) } }
     info?.let { InfoSheet(it, { info = null }, actions.docs) }
     confirm?.let { kind ->
         AlertDialog(onDismissRequest = { confirm = null }, icon = { Icon(if (kind == "cancel") QuantaIcons.Close else QuantaIcons.Delete, null) },
