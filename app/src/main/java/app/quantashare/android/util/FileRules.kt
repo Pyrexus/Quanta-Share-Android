@@ -10,6 +10,27 @@ const val DOWNLOAD_RANGE_BYTES = 8 * 1024 * 1024
 const val ENCRYPTED_RECORD_BYTES = 1024 * 1024
 
 object FileRules {
+    fun nameKey(input: String): String = name(input).lowercase(Locale.ROOT)
+
+    /** Reserve a Windows-style copy name without losing the file extension. */
+    fun copyName(input: String, occupied: Set<String>): String {
+        val clean = name(input)
+        val dot = clean.lastIndexOf('.').takeIf { it > 0 && it < clean.lastIndex }
+        val extension = dot?.let { clean.substring(it).take(100) }.orEmpty()
+        val stem = dot?.let { clean.substring(0, it) } ?: clean
+        val numbered = Regex("^(.*) \\((\\d+)\\)$").matchEntire(stem)
+        val base = numbered?.groupValues?.get(1)?.takeIf { it.isNotBlank() } ?: stem
+        var number = numbered?.groupValues?.get(2)?.toLongOrNull()?.takeIf { it < Long.MAX_VALUE }?.plus(1) ?: 1L
+        while (true) {
+            val suffix = " ($number)"
+            val prefix = base.take((220 - suffix.length - extension.length).coerceAtLeast(1)).trimEnd { it.isHighSurrogate() }.ifEmpty { "File" }
+            val candidate = "$prefix$suffix$extension"
+            if (nameKey(candidate) !in occupied) return candidate
+            check(number < Long.MAX_VALUE) { "Too many copies of this file." }
+            number++
+        }
+    }
+
     fun name(input: String): String {
         val basename = input.substringAfterLast('/').substringAfterLast('\\')
         val clean = Normalizer.normalize(basename, Normalizer.Form.NFC)

@@ -24,6 +24,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val shareWithName: Boolean = false,
     val saveToCloud: Boolean = true,
     val displayName: String = "",
+    val cloudView: String = "grid",
 )
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class TransferRecord(

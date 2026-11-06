@@ -13,10 +13,15 @@ import app.quantashare.android.data.CloudIdentity
 import app.quantashare.android.data.SelectedFile
 import app.quantashare.android.data.ServiceStatus
 import app.quantashare.android.data.TransferRecord
+import app.quantashare.android.data.TransferKind
+import app.quantashare.android.data.TransferStatus
 import app.quantashare.android.network.ApiException
 import app.quantashare.android.network.SharedFile
 import app.quantashare.android.util.FileRules
 import app.quantashare.android.util.MAX_SAFE_BYTES
+import app.quantashare.android.util.ExistingUpload
+import app.quantashare.android.util.UploadDuplicates
+import app.quantashare.android.util.UploadDuplicatePlan
 import app.quantashare.android.transfer.CloudPublishing
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -52,6 +57,8 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     private var cloudCheck: Job? = null
     private val identityLock = Mutex()
     private var submitting = false
+    private data class PendingUploads(val plan: UploadDuplicatePlan, val profileId: String, val folderId: String?, val saveToCloud: Boolean)
+    private var pendingUploads: PendingUploads? = null
     private val pickerRestored = CompletableDeferred<Unit>()
     private var pendingSave: PendingSave? = null
     var hasHandledLaunchIntent = false
@@ -119,7 +126,7 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         else graph.repository.preferences(transform)
     }
     fun upload(files: List<SelectedFile>) = guarded {
-        if (submitting) return@guarded
+        if (submitting || pendingUploads != null || files.isEmpty()) return@guarded
         submitting = true
         mutable.update { it.copy(incomingSubmitting = true) }
         try {
@@ -127,10 +134,72 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
                 openSettings(); notice("Sign in with Google before uploading to Cloud."); return@guarded
             }
             if (files.size > 100 && graph.repository.state.value.preferences.batchUpload) { notice("A batch can contain up to 100 files. Select fewer files or turn off Batch upload."); return@guarded }
-            ensureIdentity()
-            val count = graph.transfers.upload(files, mutable.value.cloudFolderId)
-            mutable.update { it.copy(incomingFiles = emptyList(), route = "TRANSFERS") }
-            notice("$count file${if (count == 1) "" else "s"} added to transfers.")
+            val identity = ensureIdentity()
+            val folderId = mutable.value.cloudFolderId
+            val cloud = graph.repository.state.value.preferences.saveToCloud
+            val existing = existingUploads(identity, cloud)
+            val plan = UploadDuplicates.plan(files, existing)
+            if (plan.conflicts.isNotEmpty()) {
+                pendingUploads = PendingUploads(plan, identity.id, folderId, cloud)
+                mutable.update { it.copy(duplicateUpload = DuplicateUploadPrompt(plan.conflicts, plan.originals.size)) }
+            } else enqueueUploads(plan.originals, folderId)
+        } finally { submitting = false; mutable.update { it.copy(incomingSubmitting = false) } }
+    }
+    private suspend fun existingUploads(identity: CloudIdentity, includeCloud: Boolean): List<ExistingUpload> {
+        val existing = mutableListOf<ExistingUpload>()
+        if (includeCloud) {
+            // Read every page freshly; a stale screen or a folder filter can miss existing files.
+            var cursor: String? = null
+            val visited = mutableSetOf<String>()
+            do {
+                val page = graph.api.cloud(identity.token, cursor = cursor)
+                existing.addAll(page.files.map { ExistingUpload(it.name, it.size, it.share.short_url ?: it.share.url) })
+                cursor = page.next_cursor
+                check(cursor == null || visited.add(cursor)) { "Cloud returned a repeated page." }
+            } while (cursor != null)
+            if (graph.accounts.currentUser?.uid != identity.firebaseUid) throw CancellationException("Account changed during duplicate check")
+        }
+        existing.addAll(graph.repository.state.value.records.filter {
+            it.kind == TransferKind.UPLOAD && it.cloudProfileId == identity.id &&
+                it.status !in setOf(TransferStatus.CANCELLED, TransferStatus.CANCELLING)
+        }.map { ExistingUpload(it.name, it.size, if (it.status == TransferStatus.COMPLETE) it.shortUrl ?: it.shareUrl else null, it.id) })
+        return existing
+    }
+    private suspend fun enqueueUploads(files: List<SelectedFile>, folderId: String?) {
+        if (files.isEmpty()) return
+        val count = graph.transfers.upload(files, folderId)
+        mutable.update { it.copy(incomingFiles = emptyList(), duplicateUpload = null, route = "TRANSFERS") }
+        notice("$count file${if (count == 1) "" else "s"} added to transfers.")
+    }
+    fun dismissDuplicates() {
+        if (submitting) return
+        pendingUploads = null
+        mutable.update { it.copy(duplicateUpload = null) }
+    }
+    fun resolveDuplicates(makeCopies: Boolean) = guarded {
+        if (submitting) return@guarded
+        val pending = pendingUploads ?: return@guarded
+        submitting = true
+        mutable.update { it.copy(incomingSubmitting = true) }
+        try {
+            val identity = ensureIdentity()
+            if (identity.id != pending.profileId || graph.repository.state.value.preferences.saveToCloud != pending.saveToCloud) {
+                pendingUploads = null
+                mutable.update { it.copy(duplicateUpload = null) }
+                notice("Your upload account changed. Confirm the selected files again.")
+                return@guarded
+            }
+            val files = if (makeCopies) pending.plan.copies else pending.plan.originals
+            if (files.isNotEmpty()) enqueueUploads(files, pending.folderId)
+            else {
+                mutable.update { it.copy(incomingFiles = emptyList(), duplicateUpload = null) }
+                val existing = pending.plan.existing.distinctBy { it.shareUrl ?: it.recordId ?: it.name }
+                val url = existing.singleOrNull()?.shareUrl
+                if (url != null) openReceive(url)
+                else mutable.update { it.copy(route = if (existing.any { file -> file.recordId != null }) "TRANSFERS" else "LIBRARY") }
+                notice("Using the existing file${if (existing.size == 1) "" else "s"}. No duplicate upload was added.")
+            }
+            pendingUploads = null
         } finally { submitting = false; mutable.update { it.copy(incomingSubmitting = false) } }
     }
     suspend fun selected(uris: List<Uri>): List<SelectedFile> = withContext(Dispatchers.IO) {
@@ -150,13 +219,22 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
             SelectedFile(uri.toString(), FileRules.name(name), size, FileRules.mime(runCatching { resolver.getType(uri) }.getOrNull()))
         }
     }
-    fun incoming(files: List<SelectedFile>) { mutable.update { it.copy(incomingFiles = files, receive = ReceiveState()) } }
-    fun dismissIncoming() { mutable.update { it.copy(incomingFiles = emptyList()) } }
+    fun incoming(files: List<SelectedFile>) {
+        if (submitting) { notice("Wait for the current selection to be added first."); return }
+        pendingUploads = null
+        mutable.update { it.copy(incomingFiles = files, receive = ReceiveState(), duplicateUpload = null) }
+    }
+    fun dismissIncoming() {
+        if (submitting) return
+        pendingUploads = null
+        mutable.update { it.copy(incomingFiles = emptyList(), duplicateUpload = null) }
+    }
     fun confirmIncoming() { val files = mutable.value.incomingFiles; if (files.isNotEmpty()) upload(files) }
     fun openReceive(input: String = "") {
         inspection?.cancel()
+        pendingUploads = null
         val normalized = graph.api.urls.normalizeIncomingShare(input) ?: input.take(2048)
-        mutable.update { it.copy(receive = ReceiveState(open = true, input = normalized), incomingFiles = emptyList()) }
+        mutable.update { it.copy(receive = ReceiveState(open = true, input = normalized), incomingFiles = emptyList(), duplicateUpload = null) }
         if (graph.api.urls.isShareLink(normalized)) inspectLink()
     }
     fun editReceive(input: String) {
@@ -260,7 +338,13 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     fun moveCloud(id: String, folderId: String?) = guarded { graph.api.moveCloud(signedIdentity().token, id, folderId); refreshCloud(); notice("File moved.") }
     fun removeCloud(id: String) = guarded { graph.api.removeCloud(signedIdentity().token, id); refreshCloud(); notice("Removed from Quanta Cloud.") }
     fun saveProfile(name: String) = guarded {
-        notice("Your profile name comes from your Google account.")
+        val clean = name.trim().filterNot { it.isISOControl() || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }.take(80).trimEnd { it.isHighSurrogate() }
+        if (clean.isBlank()) { notice("Enter a name to use on your profile."); return@guarded }
+        val identity = signedIdentity()
+        val profile = graph.api.updateProfile(identity.token, clean)
+        if (graph.accounts.currentUser?.uid != identity.firebaseUid) throw CancellationException("Account changed while saving your name")
+        graph.repository.cloudIdentity(identity.copy(name = profile.name))
+        notice("Your profile name was updated.")
     }
     fun restoreProfile(token: String) = guarded {
         graph.api.urls.profileToken(token.trim())
@@ -298,9 +382,10 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
             notice("Signed out. Sign in with the same Google account to restore your Cloud.")
         } finally {
             graph.accounts.clearSession()
+            pendingUploads = null
             withContext(kotlinx.coroutines.NonCancellable) {
                 graph.accounts.clearCloudIdentity(graph.repository)
-                mutable.update { it.copy(authSignedIn = false, authLoading = false, cloud = app.quantashare.android.network.CloudListing(), cloudFolderId = null, cloudFolderName = "My Cloud", cloudLoading = false, cloudError = null) }
+                mutable.update { it.copy(authSignedIn = false, authLoading = false, cloud = app.quantashare.android.network.CloudListing(), cloudFolderId = null, cloudFolderName = "My Cloud", cloudLoading = false, cloudError = null, duplicateUpload = null) }
             }
         }
     }
