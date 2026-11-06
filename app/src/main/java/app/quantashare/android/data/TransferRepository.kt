@@ -144,10 +144,11 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
         awaitLoaded(); val next = mutable.value.copy(preferences = transform(mutable.value.preferences))
         save(next); mutable.value = next
     }
-    suspend fun remove(id: String) = mutex.withLock {
+    suspend fun remove(id: String): Unit = mutex.withLock {
         awaitLoaded(); require(record(id)?.status?.pending != true)
         val next = mutable.value.copy(records = mutable.value.records.filterNot { row -> row.id == id })
         save(next); mutable.value = next; meters.remove(id)
+        Unit
     }
     suspend fun reset(keepPreferences: Boolean = false) = mutex.withLock {
         awaitLoaded(); loadError.value = null
