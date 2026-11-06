@@ -2,7 +2,7 @@
 agp = "9.1.1"
 kotlin = "2.4.10"
 compose-bom = "2026.06.01"
-core = "1.17.0"
+core = "1.19.1"
 activity = "1.12.4"
 lifecycle = "2.10.0"
 work = "2.11.1"
