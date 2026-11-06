@@ -141,12 +141,7 @@ jobs:
           disk-size: 2048M
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
-          script: |
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.liveApi="$LIVE_API" -Pandroid.testInstrumentationRunnerArguments.liveMiB="$LIVE_MIB" --console=plain
-            if [ "$LIVE_API" = 'true' ]; then
-              mkdir -p app/build/reports/live-transfer
-              adb exec-out run-as app.quantashare.android.debug cat files/qa/live-result.json > app/build/reports/live-transfer/result.json
-            fi
+          script: bash scripts/device-verification.sh
         env:
           LIVE_API: ${{ inputs.live_api || false }}
           LIVE_MIB: ${{ inputs.live_mib || '64' }}
@@ -158,4 +153,5 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             app/build/reports/live-transfer/
+            app/build/reports/ui-validation/
           retention-days: 14
