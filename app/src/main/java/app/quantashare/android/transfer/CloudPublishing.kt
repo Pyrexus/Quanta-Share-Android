@@ -6,6 +6,7 @@ import app.quantashare.android.data.TransferStatus
 import app.quantashare.android.data.CloudIdentity
 import app.quantashare.android.network.QuantaApi
 import app.quantashare.android.network.UploadCapability
+import app.quantashare.android.util.FileRules
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,7 +25,7 @@ object CloudPublishing {
         for (row in complete.filter { it.saveToCloud && !it.cloudSaved && identity.firebaseUid != null }) {
             try {
                 val saved = api.saveCloud(identity.token, checkNotNull(row.uploadId), checkNotNull(row.uploadToken), row.cloudFolderId)
-                repository.update(row.id) { it.copy(cloudSaved = true, fileId = saved.id, error = null) }
+                repository.update(row.id) { it.copy(cloudSaved = true, fileId = saved.id, name = FileRules.name(saved.name), error = null) }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { repository.update(row.id) { it.copy(error = "File uploaded. Cloud sync is waiting for a connection; open Cloud to retry.") } }
         }
