@@ -1,5 +1,9 @@
 # Firebase Google sign-in
 
+The production Firebase project is **`quanta-share-100coldice`** (project number `950585231052`). Google sign-in, the production web domain and the release/local-development signing fingerprints are configured. The combined Android configuration is stored locally in the ignored `app/google-services.json` and in the GitHub Actions secret `QS_FIREBASE_ANDROID_JSON`.
+
+Release app: `1:950585231052:android:bc250e54453d0887d9a469`. Debug app: `1:950585231052:android:5423e66792c2d536d9a469`. Local debug Google login uses the registered development certificate. GitHub debug builds use the runner's temporary certificate, so use the signed release APK for Google login. Firebase's client IDs are not admin credentials.
+
 Quanta uses Firebase Authentication to verify Google accounts. The existing Quanta database stores each account's cloud library, folders and upload metadata under its verified Firebase UID. Files continue using Quanta's encrypted storage; Firebase Storage and Firestore are not required for this integration.
 
 ## Firebase console setup
