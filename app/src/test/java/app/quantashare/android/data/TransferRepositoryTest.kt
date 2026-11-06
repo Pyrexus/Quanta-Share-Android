@@ -75,6 +75,26 @@ class TransferRepositoryTest {
             assertEquals(identity, restored.state.value.cloudIdentity)
         } finally { scope.cancel() }
     }
+    @Test fun profileEditsPreserveRotatedCredentialsAndCannotReviveOrModifyAnotherAccount() = runBlocking {
+        val root = Files.createTempDirectory("quanta-profile-edit").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val repository = TransferRepository(root, cipher(), scope)
+            val initial = CloudIdentity("old-token", "profile", "Initial", "uid", expiresAt = 100)
+            repository.cloudIdentity(initial)
+            val refreshed = initial.copy(token = "rotated-token", expiresAt = 500, photoUrl = "https://example.com/avatar")
+            repository.cloudIdentity(refreshed)
+            assertEquals(refreshed.copy(name = "Edited"), repository.updateCloudName(initial.id, "uid", "Edited"))
+            assertEquals("Edited", repository.state.value.preferences.displayName)
+            val other = CloudIdentity("other-token", "other-profile", "Other", "other-uid")
+            repository.cloudIdentity(other)
+            assertNull(repository.updateCloudName(initial.id, "uid", "Late response"))
+            assertEquals(other, repository.state.value.cloudIdentity)
+            repository.cloudIdentity(null)
+            assertNull(repository.updateCloudName(other.id, "other-uid", "Late response"))
+            assertNull(repository.state.value.cloudIdentity)
+        } finally { scope.cancel() }
+    }
     @Test fun persistsCapabilitiesEncryptedAndRestoresInterruptedTransfers() = runBlocking {
         val root = Files.createTempDirectory("quanta-history").toFile(); val cipher = cipher()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

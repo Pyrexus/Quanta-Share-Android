@@ -341,9 +341,7 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         val clean = name.trim().filterNot { it.isISOControl() || it in '\u202A'..'\u202E' || it in '\u2066'..'\u2069' }.take(80).trimEnd { it.isHighSurrogate() }
         if (clean.isBlank()) { notice("Enter a name to use on your profile."); return@guarded }
         val identity = signedIdentity()
-        val profile = graph.api.updateProfile(identity.token, clean)
-        if (graph.accounts.currentUser?.uid != identity.firebaseUid) throw CancellationException("Account changed while saving your name")
-        graph.repository.cloudIdentity(identity.copy(name = profile.name))
+        graph.accounts.updateProfile(graph.repository, graph.api, checkNotNull(identity.firebaseUid), clean)
         notice("Your profile name was updated.")
     }
     fun restoreProfile(token: String) = guarded {

@@ -136,6 +136,15 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
             } else mutable.value.records)
         save(next); mutable.value = next
     }
+    /** Apply an edit without restoring a captured session or reviving a signed-out account. */
+    suspend fun updateCloudName(profileId: String, firebaseUid: String, name: String): CloudIdentity? = mutex.withLock {
+        awaitLoaded()
+        val current = mutable.value.cloudIdentity?.takeIf { it.id == profileId && it.firebaseUid == firebaseUid } ?: return@withLock null
+        val identity = current.copy(name = name)
+        val next = mutable.value.copy(cloudIdentity = identity, preferences = mutable.value.preferences.copy(displayName = name))
+        save(next); mutable.value = next
+        identity
+    }
     suspend fun preserveLegacyToken(token: String?) = mutex.withLock {
         awaitLoaded(); val next = mutable.value.copy(legacyCloudToken = token)
         save(next); mutable.value = next

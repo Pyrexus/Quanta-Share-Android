@@ -75,6 +75,19 @@ class GoogleAccountManager(private val context: Context) {
         repository.preferences { it.copy(displayName = "") }
     }
 
+    /** Share the refresh lock so a late session response cannot undo a profile edit. */
+    suspend fun updateProfile(repository: TransferRepository, api: QuantaApi, expectedUid: String, name: String) = sessionLock.withLock {
+        repository.awaitLoaded()
+        if (currentUser?.uid != expectedUid) throw CancellationException("Account changed while saving your name")
+        val current = repository.state.value.cloudIdentity?.takeIf { it.firebaseUid == expectedUid }
+            ?: throw CancellationException("Cloud session ended while saving your name")
+        val profile = api.updateProfile(current.token, name)
+        require(profile.id == current.id && profile.firebase_uid == expectedUid) { "The updated profile could not be verified." }
+        if (currentUser?.uid != expectedUid) throw CancellationException("Account changed while saving your name")
+        repository.updateCloudName(current.id, expectedUid, profile.name)
+            ?: throw CancellationException("Cloud session ended while saving your name")
+    }
+
     suspend fun ensureCloudIdentity(repository: TransferRepository, api: QuantaApi, force: Boolean = false): CloudIdentity? = sessionLock.withLock {
         repository.awaitLoaded()
         val user = currentUser ?: return@withLock null
