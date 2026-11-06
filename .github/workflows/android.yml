@@ -97,6 +97,7 @@ jobs:
           profile: pixel_6
           ram-size: 1536M
           heap-size: 256M
+          disk-size: 2048M
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
           script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.liveApi=${{ inputs.live_api || false }} --console=plain

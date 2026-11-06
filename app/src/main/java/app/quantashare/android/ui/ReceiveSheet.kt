@@ -78,7 +78,7 @@ import kotlinx.coroutines.launch
     androidx.compose.material3.IconButton(paste) { Icon(QuantaIcons.Copy, "Paste a link from clipboard") }
 }
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun IncomingFilesSheet(files: List<SelectedFile>, confirm: () -> Unit, dismiss: () -> Unit, preferences: Preferences = Preferences(), actions: AppActions = AppActions()) {
+@Composable fun IncomingFilesSheet(files: List<SelectedFile>, confirm: () -> Unit, dismiss: () -> Unit, preferences: Preferences = Preferences(), actions: AppActions = AppActions(), submitting: Boolean = false) {
     ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
             Eyebrow("FROM ANOTHER APP, WITH YOUR SAY-SO", QuantaIcons.Upload)
@@ -104,7 +104,10 @@ import kotlinx.coroutines.launch
             UploadOption("Short link", "A compact link, ready to share", preferences.shortUrls) { value -> actions.preferences { it.copy(shortUrls = value) } }
             UploadOption("Save to Quanta Cloud", "Keep these files in your personal cloud", preferences.saveToCloud) { value -> actions.preferences { it.copy(saveToCloud = value) } }
             UploadOption(if (preferences.displayName.isNotBlank()) "Share as ${preferences.displayName}" else "Share with your name", if (preferences.displayName.isBlank()) "Set your name in Profile first" else "Turn off to share anonymously", preferences.shareWithName, preferences.displayName.isNotBlank()) { value -> actions.preferences { it.copy(shareWithName = value) } }
-            Button(confirm, Modifier.fillMaxWidth().height(54.dp).testTag("incoming.confirm")) { Text("Share ${if (files.size == 1) "file" else "files"}") }
+            Button(confirm, Modifier.fillMaxWidth().height(54.dp).testTag("incoming.confirm"), enabled = !submitting) {
+                if (submitting) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.size(10.dp)) }
+                Text(if (submitting) "Starting upload…" else "Share ${if (files.size == 1) "file" else "files"}")
+            }
             TextButton(dismiss, Modifier.fillMaxWidth()) { Text("Not now") }
         }
     }

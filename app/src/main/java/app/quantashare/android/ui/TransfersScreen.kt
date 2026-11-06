@@ -51,7 +51,7 @@ fun TransferRecord.statusLabel(): String = when (status) {
     TransferStatus.FAILED -> "Needs your attention"
     TransferStatus.CANCELLING -> "Confirming cancellation"
     TransferStatus.CANCELLED -> "Cancelled"
-    TransferStatus.COMPLETE -> if (kind == TransferKind.UPLOAD) "Link ready · no scheduled expiry" else "Verified and saved"
+    TransferStatus.COMPLETE -> if (kind == TransferKind.UPLOAD && batchId != null && collectionUrl == null) "Creating your batch link" else if (kind == TransferKind.UPLOAD) "Link ready · no scheduled expiry" else "Verified and saved"
 }
 @Composable fun CompactTransfer(record: TransferRecord, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -134,7 +134,7 @@ fun TransferRecord.statusLabel(): String = when (status) {
                 if (record.status.pending && record.status != TransferStatus.CANCELLING) item { TextButton({ pause(record.id) }) { Icon(QuantaIcons.Pause, null, Modifier.size(16.dp)); Spacer(Modifier.size(6.dp)); Text("Pause") } }
                 if (record.canResume) item { TextButton({ resume(record.id) }, Modifier.testTag("resume.${record.id}")) { Icon(QuantaIcons.Play, null, Modifier.size(16.dp)); Spacer(Modifier.size(6.dp)); Text("Resume") } }
                 if (record.kind == TransferKind.DOWNLOAD && record.status in setOf(TransferStatus.FAILED, TransferStatus.PAUSED) && record.cacheReady) item { TextButton({ saveElsewhere(record) }) { Text("Save elsewhere") } }
-                if (record.status == TransferStatus.COMPLETE) item { TextButton({ details(record.id) }) { Icon(QuantaIcons.Link, null, Modifier.size(16.dp)); Spacer(Modifier.size(6.dp)); Text(if (record.kind == TransferKind.UPLOAD) "Share link" else "View file") } }
+                if (record.status == TransferStatus.COMPLETE) item { TextButton({ details(record.id) }, enabled = record.batchId == null || record.collectionUrl != null) { Icon(QuantaIcons.Link, null, Modifier.size(16.dp)); Spacer(Modifier.size(6.dp)); Text(if (record.kind == TransferKind.UPLOAD) "Share link" else "View file") } }
                 if (record.status !in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED)) item { TextButton({ cancel(record.id) }, enabled = record.status != TransferStatus.CANCELLING) { Text("Cancel", color = colors.error) } }
                 if (record.status in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED)) item { TextButton({ remove(record.id) }) { Text("Remove", color = colors.onSurfaceVariant) } }
             }

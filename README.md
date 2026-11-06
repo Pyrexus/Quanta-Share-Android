@@ -23,7 +23,7 @@ Native file sharing and your personal Quanta Cloud. Pick files, share one link, 
 - **Resumable transfers** — real progress, upload/download speed, time remaining, pause, resume, retry, and cancellation recovery.
 - **Verified downloads** — SHA-256 checks before files are saved to your chosen folder.
 - **Quanta Cloud** — a personal server-backed library, folders, search, media filters, usage statistics, rename, move, and downloads across devices using a private recovery key.
-- **Native previews** — images with pinch and pan, video, audio, multipage PDFs, and information for other files.
+- **Native previews** — images with pinch and pan, animated GIFs, video, audio, multipage PDFs, text, and information for other files.
 - **Personal sharing** — set a profile name or share anonymously; settings live in Profile.
 - **Beautiful QR sharing** — export a styled PNG with the Quanta logo.
 - **Material 3** — Sora + Inter, smooth motion, clear light mode, and true OLED black.

@@ -109,13 +109,14 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     fun upload(files: List<SelectedFile>) = guarded {
         if (submitting) return@guarded
         submitting = true
+        mutable.update { it.copy(incomingSubmitting = true) }
         try {
             if (files.size > 100 && graph.repository.state.value.preferences.batchUpload) { notice("A batch can contain up to 100 files. Select fewer files or turn off Batch upload."); return@guarded }
             ensureIdentity()
             val count = graph.transfers.upload(files, mutable.value.cloudFolderId)
             mutable.update { it.copy(incomingFiles = emptyList(), route = "TRANSFERS") }
             notice("$count file${if (count == 1) "" else "s"} added to transfers.")
-        } finally { submitting = false }
+        } finally { submitting = false; mutable.update { it.copy(incomingSubmitting = false) } }
     }
     suspend fun selected(uris: List<Uri>): List<SelectedFile> = withContext(Dispatchers.IO) {
         uris.distinct().filter { it.scheme == "content" }.map { uri ->

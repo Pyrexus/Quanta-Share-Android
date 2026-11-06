@@ -6,10 +6,18 @@ import android.graphics.pdf.PdfRenderer
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.Build
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.widget.ImageView
+import androidx.annotation.RequiresApi
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +70,7 @@ import kotlinx.coroutines.withContext
     val source = sourceUri ?: token?.let { api.urls.previewUrl(it).toString() } ?: return
     val kind = FileRules.kind(name, mime)
     when {
+        kind == "Image" && !thumbnail && Build.VERSION.SDK_INT >= 28 && (mime == "image/gif" || name.endsWith(".gif", true)) -> AnimatedImagePreview(source, sourceUri, token)
         kind == "Image" -> {
             var failed by remember(source) { mutableStateOf(false) }
             val bitmap by produceState<Bitmap?>(null, source) {
@@ -92,6 +101,7 @@ import kotlinx.coroutines.withContext
                     ?: if (failed) { FileBadge(name, mime, large = true) } else { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
             }
             if (!thumbnail && bitmap != null) Text("Pinch to zoom", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!thumbnail && failed) Text("Download this image to open the full preview.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         kind == "Video" && !thumbnail -> {
             val player = remember(source) { VideoView(context) }
@@ -132,6 +142,7 @@ import kotlinx.coroutines.withContext
             }
         }
         (mime == "application/pdf" || name.endsWith(".pdf", true)) && !thumbnail -> PdfPreview(source, sourceUri, token)
+        mime.startsWith("text/") && !thumbnail -> TextPreview(source, sourceUri, token)
         !thumbnail -> {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 FileBadge(name, mime, large = true)
@@ -142,6 +153,53 @@ import kotlinx.coroutines.withContext
         }
         else -> FileBadge(name, mime, large = true)
     }
+}
+
+@RequiresApi(28)
+@Composable private fun AnimatedImagePreview(source: String, sourceUri: String?, token: String?) {
+    val context = LocalContext.current
+    val api = (context.applicationContext as QuantaApplication).graph.api
+    var failed by remember(source) { mutableStateOf(false) }
+    val drawable by produceState<Drawable?>(null, source) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = if (sourceUri != null) context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { readPreview(it, 32 * 1024 * 1024) } ?: error("Unavailable")
+                    else api.previewBytes(checkNotNull(token))
+                ImageDecoder.decodeDrawable(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                    val largest = maxOf(info.size.width, info.size.height)
+                    if (largest > 2048) decoder.setTargetSize((info.size.width.toLong() * 2048 / largest).toInt().coerceAtLeast(1), (info.size.height.toLong() * 2048 / largest).toInt().coerceAtLeast(1))
+                }
+            }.getOrElse { failed = true; null }
+        }
+    }
+    DisposableEffect(drawable) { (drawable as? AnimatedImageDrawable)?.start(); onDispose { (drawable as? AnimatedImageDrawable)?.stop() } }
+    Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
+        drawable?.let { image -> AndroidView({ ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER } }, Modifier.fillMaxWidth().height(300.dp), update = { it.setImageDrawable(image) }) }
+            ?: if (failed) Text("Download this image to open it.", Modifier.padding(20.dp), style = MaterialTheme.typography.bodySmall) else CircularProgressIndicator(Modifier.size(24.dp))
+    }
+}
+
+@Composable private fun TextPreview(source: String, sourceUri: String?, token: String?) {
+    val context = LocalContext.current
+    val api = (context.applicationContext as QuantaApplication).graph.api
+    val text by produceState<String?>(null, source) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = if (sourceUri != null) context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { readPreview(it, 128 * 1024) } ?: error("Unavailable")
+                    else api.previewBytes(checkNotNull(token), 128 * 1024)
+                try { bytes.toString(Charsets.UTF_8) } finally { bytes.fill(0) }
+            }.getOrElse { "Download this document to open the full preview." }
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(18.dp)) {
+        text?.let { Text(it, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) }
+            ?: CircularProgressIndicator(Modifier.align(Alignment.Center).size(24.dp))
+    }
+}
+private fun readPreview(input: java.io.InputStream, maximum: Int): ByteArray {
+    val output = java.io.ByteArrayOutputStream(); val buffer = ByteArray(64 * 1024)
+    while (true) { val read = input.read(buffer); if (read < 0) break; require(output.size() + read <= maximum); output.write(buffer, 0, read) }
+    return output.toByteArray()
 }
 
 @Composable private fun PdfPreview(source: String, sourceUri: String?, token: String?) {

@@ -48,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.AppState
 import app.quantashare.android.data.AppTheme
@@ -92,7 +94,12 @@ private enum class Tab(val label: String, val icon: ImageVector) {
                             Text("Quanta Share", style = MaterialTheme.typography.titleLarge)
                         }
                     }, actions = {
-                        IconButton({ tabName = Tab.SETTINGS.name }, Modifier.testTag("nav.settings")) { Icon(QuantaIcons.Profile, "Open profile and settings") }
+                        IconButton({ tabName = Tab.SETTINGS.name }, Modifier.testTag("nav.settings").semantics { contentDescription = "Open profile and settings" }) {
+                            val initial = state.cloudIdentity?.name?.trim()?.firstOrNull()?.uppercaseChar()
+                            if (initial != null) Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                                Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { Text(initial.toString(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
+                            } else Icon(QuantaIcons.Profile, "Open profile and settings")
+                        }
                         IconButton({ actions.preferences { it.copy(theme = if (oled) AppTheme.LIGHT else AppTheme.OLED) } }, Modifier.testTag("theme.toggle")) { Icon(if (oled) QuantaIcons.Sun else QuantaIcons.Moon, if (oled) "Switch to light theme" else "Switch to OLED theme") }
                     }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
                 }, bottomBar = {
@@ -121,7 +128,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
         }
     }
     if (ui.receive.open) ReceiveSheet(ui.receive, actions)
-    if (ui.incomingFiles.isNotEmpty()) IncomingFilesSheet(ui.incomingFiles, actions.confirmIncoming, actions.dismissIncoming, state.preferences, actions)
+    if (ui.incomingFiles.isNotEmpty()) IncomingFilesSheet(ui.incomingFiles, actions.confirmIncoming, actions.dismissIncoming, state.preferences, actions, ui.incomingSubmitting)
     detailsId?.let { id -> state.records.find { it.id == id }?.let { FileDetailsSheet(it, { detailsId = null }, actions, remove, state.preferences.shortUrls) } }
     info?.let { InfoSheet(it, { info = null }, actions.docs) }
     confirm?.let { kind ->

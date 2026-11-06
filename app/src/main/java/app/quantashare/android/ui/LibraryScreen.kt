@@ -126,8 +126,9 @@ import kotlinx.coroutines.withContext
             Text(record.name, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.testTag("details.name"))
             Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)} · ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(record.createdAt))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             MediaPreview(record.name, record.mime, record.size, record.shareToken, if (record.kind == TransferKind.DOWNLOAD) record.destinationUri else null)
-            val shareUrl = if (record.collectionUrl != null) (if (useShortUrls) record.collectionShortUrl ?: record.collectionUrl else record.collectionUrl)
+            val shareUrl = if (record.batchId != null && record.collectionUrl == null) null else if (record.collectionUrl != null) (if (useShortUrls) record.collectionShortUrl ?: record.collectionUrl else record.collectionUrl)
                 else (if (useShortUrls) record.shortUrl ?: record.shareUrl else record.shareUrl)
+            if (record.batchId != null && record.collectionUrl == null) NoticeCard("Your file is uploaded. The collection link appears when every file is ready.", action = { TextButton(actions.refreshCloud) { Text("Refresh") } })
             shareUrl?.let { url ->
                 if (record.collectionUrl != null) Eyebrow("ONE LINK FOR YOUR COLLECTION", QuantaIcons.Grid)
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {

@@ -65,15 +65,6 @@ import app.quantashare.android.data.TransferStatus
             }
         }
         item {
-            Card(onClick = library, Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)) {
-                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Icon(QuantaIcons.Cloud, null, Modifier.size(32.dp), tint = colors.onPrimaryContainer)
-                    Column(Modifier.weight(1f)) { Text("Your world, in Quanta Cloud.", style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer); Text("Save. Organize. Come back anytime.", style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer) }
-                    Icon(QuantaIcons.Arrow, null, Modifier.size(20.dp), tint = colors.onPrimaryContainer)
-                }
-            }
-        }
-        item {
             Card(onClick = receive, Modifier.fillMaxWidth().testTag("home.receive"), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = colors.secondaryContainer)) {
                 Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Icon(QuantaIcons.Link, null, Modifier.size(29.dp), tint = colors.onSecondaryContainer)
@@ -82,6 +73,15 @@ import app.quantashare.android.data.TransferStatus
                         Text("Open it. Make it yours.", style = MaterialTheme.typography.bodySmall, color = colors.onSecondaryContainer)
                     }
                     Icon(QuantaIcons.Arrow, null, Modifier.size(20.dp), tint = colors.onSecondaryContainer)
+                }
+            }
+        }
+        item {
+            Card(onClick = library, Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)) {
+                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(QuantaIcons.Cloud, null, Modifier.size(32.dp), tint = colors.onPrimaryContainer)
+                    Column(Modifier.weight(1f)) { Text("Your world, in Quanta Cloud.", style = MaterialTheme.typography.titleMedium, color = colors.onPrimaryContainer); Text("Save. Organize. Come back anytime.", style = MaterialTheme.typography.bodySmall, color = colors.onPrimaryContainer) }
+                    Icon(QuantaIcons.Arrow, null, Modifier.size(20.dp), tint = colors.onPrimaryContainer)
                 }
             }
         }

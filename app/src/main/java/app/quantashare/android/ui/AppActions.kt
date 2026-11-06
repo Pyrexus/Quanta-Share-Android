@@ -12,7 +12,7 @@ data class ReceiveState(val open: Boolean = false, val input: String = "", val l
     val error: String? = null, val file: SharedFile? = null, val token: String? = null, val collection: SharedCollection? = null)
 data class TransientState(val receive: ReceiveState = ReceiveState(), val incomingFiles: List<SelectedFile> = emptyList(),
     val service: ServiceStatus = ServiceStatus(), val route: String? = null, val cloud: CloudListing = CloudListing(), val cloudLoading: Boolean = false,
-    val cloudError: String? = null, val cloudFolderId: String? = null, val cloudFolderName: String = "My Cloud")
+    val cloudError: String? = null, val cloudFolderId: String? = null, val cloudFolderName: String = "My Cloud", val incomingSubmitting: Boolean = false)
 
 /** Platform actions stay out of the composables so the real screens can be tested independently. */
 data class AppActions(
