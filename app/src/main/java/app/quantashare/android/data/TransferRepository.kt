@@ -125,8 +125,15 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
             else row
         }) }
     }
-    suspend fun cloudIdentity(identity: CloudIdentity?) = mutex.withLock {
-        awaitLoaded(); val next = mutable.value.copy(cloudIdentity = identity)
+    suspend fun cloudIdentity(identity: CloudIdentity?, legacyOwnerId: String? = null) = mutex.withLock {
+        awaitLoaded()
+        val signed = identity?.firebaseUid != null
+        val next = mutable.value.copy(cloudIdentity = identity,
+            legacyCloudToken = if (signed) null else mutable.value.legacyCloudToken,
+            preferences = if (signed) mutable.value.preferences.copy(displayName = checkNotNull(identity).name) else mutable.value.preferences,
+            records = if (signed && legacyOwnerId != null) mutable.value.records.map { row ->
+                if (row.cloudProfileId == legacyOwnerId) row.copy(cloudProfileId = checkNotNull(identity).id) else row
+            } else mutable.value.records)
         save(next); mutable.value = next
     }
     suspend fun preserveLegacyToken(token: String?) = mutex.withLock {

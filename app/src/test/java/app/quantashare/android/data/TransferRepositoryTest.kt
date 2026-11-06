@@ -40,6 +40,27 @@ class TransferRepositoryTest {
             assertFalse(File(root, "history.vault").readBytes().toString(Charsets.UTF_8).contains("content://private/photo"))
         } finally { scope.cancel() }
     }
+    @Test fun verifiedLegacyMigrationRebindsOnlyItsOwnerAndRetiresTheKeyAtomically() = runBlocking {
+        val root = Files.createTempDirectory("quanta-account-migration").toFile(); val cipher = cipher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val repository = TransferRepository(root, cipher, scope)
+            val legacy = CloudIdentity("r".repeat(43), "legacy-owner")
+            repository.cloudIdentity(legacy)
+            repository.preserveLegacyToken(legacy.token)
+            val own = TransferRecord(UUID.randomUUID().toString(), kind = TransferKind.UPLOAD, name = "own", cloudProfileId = legacy.id)
+            val other = TransferRecord(UUID.randomUUID().toString(), kind = TransferKind.UPLOAD, name = "other", cloudProfileId = "another-account")
+            repository.add(listOf(own, other))
+            val signed = CloudIdentity("s".repeat(43), "verified-owner", "Google name", firebaseUid = "verified-uid", expiresAt = Long.MAX_VALUE)
+            repository.cloudIdentity(signed, legacyOwnerId = legacy.id)
+            val restored = TransferRepository(root, cipher, scope); restored.awaitLoaded()
+            assertEquals(signed, restored.state.value.cloudIdentity)
+            assertNull(restored.state.value.legacyCloudToken)
+            assertEquals(signed.name, restored.state.value.preferences.displayName)
+            assertEquals(signed.id, restored.record(own.id)?.cloudProfileId)
+            assertEquals("another-account", restored.record(other.id)?.cloudProfileId)
+        } finally { scope.cancel() }
+    }
     @Test fun preservesEncryptedCloudIdentityWhenClearingOnlyDeviceHistory() = runBlocking {
         val root = Files.createTempDirectory("quanta-cloud-identity").toFile(); val cipher = cipher()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
