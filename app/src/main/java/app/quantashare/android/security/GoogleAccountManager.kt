@@ -68,6 +68,11 @@ class GoogleAccountManager(private val context: Context) {
         catch (_: Exception) { /* Firebase is already signed out; provider state can be cleared next time. */ }
     }
     fun clearSession() { firebase?.signOut() }
+    suspend fun clearCloudIdentity(repository: TransferRepository) = sessionLock.withLock {
+        clearSession()
+        repository.cloudIdentity(null)
+        repository.preferences { it.copy(displayName = "") }
+    }
 
     suspend fun ensureCloudIdentity(repository: TransferRepository, api: QuantaApi, force: Boolean = false): CloudIdentity? = sessionLock.withLock {
         repository.awaitLoaded()
@@ -78,6 +83,7 @@ class GoogleAccountManager(private val context: Context) {
         val idToken = user.getIdToken(false).awaitResult().token ?: throw IllegalStateException("Please sign in with Google again.")
         val legacy = cached?.takeIf { it.firebaseUid == null }?.token ?: before.legacyCloudToken
         val result = api.firebaseAuth(idToken, legacy)
+        require(result.profile.firebase_uid == user.uid && result.expires_at > System.currentTimeMillis()) { "The cloud session could not be verified." }
         // A logout/account switch during an HTTP request must not attach the previous account again.
         if (currentUser?.uid != user.uid) throw CancellationException("Account changed during cloud sync")
         val identity = CloudIdentity(token = result.token, id = result.profile.id, name = result.profile.name, firebaseUid = user.uid, photoUrl = result.profile.photo_url, expiresAt = result.expires_at)
@@ -89,7 +95,8 @@ class GoogleAccountManager(private val context: Context) {
 private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { continuation ->
     addOnCompleteListener { task ->
         if (!continuation.isActive) return@addOnCompleteListener
-        if (task.isSuccessful) continuation.resume(task.result)
+        if (task.isCanceled) continuation.cancel()
+        else if (task.isSuccessful) continuation.resume(task.result)
         else continuation.resumeWithException(task.exception ?: IllegalStateException("Google authentication could not finish."))
     }
 }

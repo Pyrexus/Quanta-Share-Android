@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
@@ -32,7 +33,7 @@ class NativeUiTest {
     }
     @Test fun navigationAndThemeControlsPersistAcrossActivityRecreation() {
         compose.onNodeWithTag("nav.settings").performClick()
-        compose.onNodeWithTag("settings.theme.oled").performClick()
+        compose.onNodeWithTag("settings.theme.oled").performScrollTo().performClick()
         val graph = (compose.activity.application as QuantaApplication).graph
         compose.waitUntil(5_000) { graph.repository.state.value.preferences.theme == AppTheme.OLED }
         compose.activityRule.scenario.recreate()
@@ -57,5 +58,11 @@ class NativeUiTest {
         input.assertTextContains(link)
         compose.onNodeWithTag("receive.inspect").performClick()
         compose.onNodeWithText("Use a full Quanta Share link. Other links can’t be opened here.").assertIsDisplayed()
+    }
+    @Test fun signedOutCloudUploadOpensGoogleSignInWithoutSchedulingFiles() {
+        compose.onNodeWithTag("home.choose").performClick()
+        compose.onNodeWithTag("profile.signIn").assertIsDisplayed()
+        val graph = (compose.activity.application as QuantaApplication).graph
+        assertEquals(0, graph.repository.state.value.records.size)
     }
 }

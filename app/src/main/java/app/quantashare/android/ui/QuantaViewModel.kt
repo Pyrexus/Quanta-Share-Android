@@ -299,8 +299,7 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         } finally {
             graph.accounts.clearSession()
             withContext(kotlinx.coroutines.NonCancellable) {
-                graph.repository.cloudIdentity(null)
-                graph.repository.preferences { it.copy(displayName = "") }
+                graph.accounts.clearCloudIdentity(graph.repository)
                 mutable.update { it.copy(authSignedIn = false, authLoading = false, cloud = app.quantashare.android.network.CloudListing(), cloudFolderId = null, cloudFolderName = "My Cloud", cloudLoading = false, cloudError = null) }
             }
         }
