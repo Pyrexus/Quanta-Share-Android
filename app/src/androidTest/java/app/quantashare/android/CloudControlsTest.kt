@@ -1,0 +1,177 @@
+package app.quantashare.android
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.quantashare.android.data.AppTheme
+import app.quantashare.android.data.AppState
+import app.quantashare.android.data.CloudIdentity
+import app.quantashare.android.data.Preferences
+import app.quantashare.android.data.SelectedFile
+import app.quantashare.android.data.TransferRepository
+import app.quantashare.android.network.CloudFile
+import app.quantashare.android.network.CloudListing
+import app.quantashare.android.network.CloudStats
+import app.quantashare.android.network.RemoteShare
+import app.quantashare.android.security.VaultCipher
+import app.quantashare.android.ui.AppActions
+import app.quantashare.android.ui.CloudScreen
+import app.quantashare.android.ui.DuplicateUploadPrompt
+import app.quantashare.android.ui.QuantaApp
+import app.quantashare.android.ui.SettingsScreen
+import app.quantashare.android.ui.TransientState
+import app.quantashare.android.ui.theme.QuantaTheme
+import app.quantashare.android.util.UploadNameConflict
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Exercise real controls with synthetic data; no account consent or upload is required. */
+@RunWith(AndroidJUnit4::class)
+class CloudControlsTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun signedInProfileCanSaveAnEditedNameAndReachBottomSignOut() {
+        val saved = AtomicReference<String?>(null)
+        val signOuts = AtomicInteger()
+        var identity by mutableStateOf(CloudIdentity("fixture-token", "fixture-profile", "Alex", firebaseUid = "fixture-user"))
+        compose.setContent {
+            QuantaTheme(Preferences(theme = AppTheme.LIGHT)) {
+                Surface(Modifier.fillMaxSize().padding(20.dp)) {
+                    SettingsScreen(Preferences(), AppActions(
+                        saveProfile = { saved.set(it); identity = identity.copy(name = it) },
+                        signOut = { signOuts.incrementAndGet() },
+                    ), canLock = true, canClear = true, info = {}, reset = {}, identity = identity)
+                }
+            }
+        }
+        compose.onNodeWithTag("profile.editName").performClick()
+        compose.onNodeWithTag("profile.name").performTextReplacement("Alex North")
+        screenshot("profile-edit")
+        compose.onNodeWithText("Save name").performClick()
+        compose.runOnIdle { assertEquals("Alex North", saved.get()) }
+        compose.onNodeWithText("Alex North").assertIsDisplayed()
+        compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("profile.signOut"))
+        compose.onNodeWithTag("profile.signOut").assertIsDisplayed()
+        screenshot("profile-bottom")
+        compose.onNodeWithTag("profile.signOut").performClick()
+        compose.runOnIdle { assertEquals(1, signOuts.get()) }
+    }
+
+    @Test fun cloudViewsChangeFileLayoutAndPersistTheSelectedMode() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(context.cacheDir, "cloud-controls-${UUID.randomUUID()}")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val cipher = VaultCipher { SecretKeySpec(ByteArray(32) { it.toByte() }, "AES") }
+        val repository = TransferRepository(directory, cipher, scope)
+        val listing = CloudListing(files = listOf(cloudFile("alpha", "Meeting notes.txt"), cloudFile("beta", "Project brief.pdf")), stats = CloudStats(total_files = 2, total_bytes = 8192))
+        try {
+            runBlocking { repository.awaitLoaded() }
+            compose.setContent {
+                val state by repository.state.collectAsState()
+                val uiScope = rememberCoroutineScope()
+                QuantaTheme(Preferences(theme = AppTheme.LIGHT)) {
+                    Surface(Modifier.fillMaxSize().padding(20.dp)) {
+                        CloudScreen(state, TransientState(cloud = listing, authSignedIn = true), AppActions(
+                            preferences = { update -> uiScope.launch { repository.preferences(update) } },
+                        ), localDetails = {})
+                    }
+                }
+            }
+            compose.onNodeWithTag("cloud.files").performScrollToNode(hasTestTag("cloud.file.alpha"))
+            val gridWidth = compose.onNodeWithTag("cloud.file.alpha").fetchSemanticsNode().boundsInRoot.width
+            screenshot("cloud-grid")
+            for (mode in listOf("list", "grid", "details")) {
+                compose.onNodeWithTag("cloud.files").performScrollToNode(hasTestTag("files.view"))
+                compose.onNodeWithTag("files.view").performClick()
+                compose.onNodeWithTag("files.view.$mode").performClick()
+                compose.waitUntil(5_000) { repository.state.value.preferences.cloudView == mode }
+                compose.onNodeWithContentDescription("Change file view: $mode").assertIsDisplayed()
+                compose.onNodeWithTag("cloud.files").performScrollToNode(hasTestTag("cloud.file.alpha"))
+                val width = compose.onNodeWithTag("cloud.file.alpha").fetchSemanticsNode().boundsInRoot.width
+                if (mode != "grid") assertTrue("List/details should use a full-width file row", width > gridWidth * 1.5f)
+                screenshot("cloud-$mode")
+            }
+            val restored = TransferRepository(directory, cipher, scope)
+            runBlocking { restored.awaitLoaded() }
+            assertEquals("details", restored.state.value.preferences.cloudView)
+            compose.onNodeWithTag("cloud.file.alpha").performClick()
+            compose.onNodeWithText("Rename").performScrollTo().assertIsDisplayed()
+            screenshot("cloud-file-actions")
+        } finally {
+            scope.cancel()
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun duplicateDialogOffersExistingCopyAndCancelWithoutStackingUploadSheet() {
+        val result = AtomicReference<Boolean?>(null)
+        val cancelled = AtomicInteger()
+        val prompt = DuplicateUploadPrompt(listOf(UploadNameConflict("notes.txt", "notes (1).txt", 4096, 2048, false)), remainingCount = 1)
+        var ui by mutableStateOf(TransientState(duplicateUpload = prompt, incomingFiles = listOf(SelectedFile("content://fixture/notes", "notes.txt", 4096, "text/plain"))))
+        compose.setContent {
+            QuantaTheme(Preferences(theme = AppTheme.OLED)) {
+                QuantaApp(AppState(), ui, AppActions(
+                    resolveDuplicates = { result.set(it); ui = ui.copy(duplicateUpload = null, incomingFiles = emptyList()) },
+                    dismissDuplicates = { cancelled.incrementAndGet(); ui = ui.copy(duplicateUpload = null, incomingFiles = emptyList()) },
+                ))
+            }
+        }
+        compose.onNodeWithTag("incoming.confirm").assertDoesNotExist()
+        compose.onNodeWithText("Copy: notes (1).txt").assertIsDisplayed()
+        compose.onNodeWithText("1 other file will upload as usual.").assertIsDisplayed()
+        screenshot("duplicate-warning")
+        compose.onNodeWithTag("duplicates.existing").performClick()
+        compose.runOnIdle { assertEquals(false, result.get()); ui = ui.copy(duplicateUpload = prompt) }
+        compose.onNodeWithTag("duplicates.copy").performClick()
+        compose.runOnIdle { assertEquals(true, result.get()); ui = ui.copy(duplicateUpload = prompt) }
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { assertEquals(1, cancelled.get()) }
+        compose.onNodeWithTag("duplicates.copy").assertDoesNotExist()
+    }
+
+    private fun cloudFile(id: String, name: String) = CloudFile(id, name, 4096, "application/pdf", "documents", created_at = 1_790_000_000_000,
+        share = RemoteShare("Ui123456", "https://quanta-share.100coldice.workers.dev/s/Ui123456", "https://quanta-share.100coldice.workers.dev/d/Ui123456"))
+
+    private fun screenshot(name: String) {
+        compose.waitForIdle()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val directory = File(instrumentation.targetContext.getExternalFilesDir(null), "ui-validation").apply { mkdirs() }
+        val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try { File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        finally { bitmap.recycle() }
+    }
+}

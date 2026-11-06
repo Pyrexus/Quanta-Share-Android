@@ -50,7 +50,7 @@ import app.quantashare.android.data.CloudIdentity
     val signedIn = identity?.firebaseUid != null
     var editName by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable(identity?.id, identity?.name) { mutableStateOf(identity?.name.orEmpty()) }
-    LazyColumn(contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+    LazyColumn(Modifier.testTag("settings.list"), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Eyebrow("YOUR SPACE IN QUANTA CLOUD", QuantaIcons.Profile)

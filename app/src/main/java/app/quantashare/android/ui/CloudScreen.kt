@@ -89,7 +89,7 @@ import java.util.Date
             }
         }
         if (device) LibraryScreen(state.records, localDetails, actions.favorite, actions.chooseFiles, view) { mode -> actions.preferences { it.copy(cloudView = mode) } }
-        else LazyVerticalGrid(if (view == "grid") GridCells.Adaptive(130.dp) else GridCells.Fixed(1), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        else LazyVerticalGrid(if (view == "grid") GridCells.Adaptive(130.dp) else GridCells.Fixed(1), Modifier.testTag("cloud.files"), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Eyebrow("YOUR FILES, EVERYWHERE", QuantaIcons.Cloud)
