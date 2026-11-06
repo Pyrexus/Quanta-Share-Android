@@ -25,8 +25,8 @@ android {
         applicationId = "app.quantashare.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         buildConfigField("String", "API_ORIGIN", "\"https://quanta-share.100coldice.workers.dev\"")
