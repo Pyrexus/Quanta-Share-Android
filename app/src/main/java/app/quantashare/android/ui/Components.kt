@@ -62,7 +62,12 @@ import kotlinx.coroutines.withContext
                     connection.inputStream.use { input ->
                         val bytes = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)
                         while (true) { val read = input.read(buffer); if (read < 0) break; require(bytes.size() + read <= 1024 * 1024); bytes.write(buffer, 0, read) }
-                        bytes.toByteArray().let { data -> android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size) }
+                        bytes.toByteArray().let { data ->
+                            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = (maxOf(bounds.outWidth, bounds.outHeight) / 256).coerceAtLeast(1) }
+                            android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, options)
+                        }
                     }
                 } finally { connection.disconnect() }
             }.getOrNull()

@@ -15,7 +15,7 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class BrandedQrTest {
     @Test fun logoAndPosterStylingPreserveScanableFileAndBatchLinks() {
-        for (prefix in listOf("s", "c")) for (length in listOf(22, 43)) for (poster in listOf(false, true)) {
+        for (prefix in listOf("s", "c")) for (length in listOf(8, 22, 43)) for (poster in listOf(false, true)) {
             val url = "https://quanta-share.100coldice.workers.dev/$prefix/${"q".repeat(length)}"
             val bitmap = BrandedQr.create(url, poster)
             try {
