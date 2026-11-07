@@ -72,29 +72,29 @@ class AppUpdates(private val context: Context) {
         if (!force && System.currentTimeMillis() - preferences.getLong("checked_at", 0) < TimeUnit.HOURS.toMillis(6)) return@withLock true
         mutable.update { it.copy(checking = true, message = null) }
         try {
-            val release = withContext(Dispatchers.IO) {
+            val (release, etag) = withContext(Dispatchers.IO) {
                 val request = Request.Builder().url(ReleasePolicy.API_URL).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28")
                     .header("User-Agent", "Quanta-Share/${BuildConfig.VERSION_NAME}")
                 preferences.getString("etag", null)?.let { request.header("If-None-Match", it) }
                 client.newCall(request.build()).execute().use { response ->
                     when (response.code) {
-                        304 -> readRelease()
-                        404 -> null
+                        304 -> readRelease() to preferences.getString("etag", null)
+                        404 -> null to null
                         200 -> {
                             val body = response.body ?: throw IOException()
                             if (body.contentLength() > 1_048_576) throw IOException()
                             val source = body.source(); source.request(1_048_577)
                             if (source.buffer.size > 1_048_576) throw IOException()
                             val value = ReleasePolicy.select(json.decodeFromString<GitHubRelease>(source.readUtf8()), BuildConfig.VERSION_NAME)
-                            preferences.edit().putString("etag", response.header("ETag")).apply()
-                            value
+                            value to response.header("ETag")
                         }
                         else -> throw IOException()
                     }
                 }
             }
             val now = System.currentTimeMillis()
-            preferences.edit().putLong("checked_at", now).putString("release", release?.let(json::encodeToString)).apply()
+            // Keep the validator and the metadata it identifies in one atomic update.
+            preferences.edit().putLong("checked_at", now).putString("etag", etag).putString("release", release?.let(json::encodeToString)).apply()
             mutable.update { it.copy(release = if (it.downloading || it.ready) it.release else release, checking = false, checkedAt = now,
                 message = if (it.downloading || it.ready) it.message else if (release == null) "You're up to date." else null) }
             if (release != null && preferences.getString("notified_version", null) != release.version && notifyUpdate(release, ready = false))
