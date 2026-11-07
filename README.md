@@ -6,12 +6,12 @@
 
 Native file sharing and your personal Quanta Cloud. Pick files, share one link, keep everything close.
 
-[![Release](https://img.shields.io/github/v/release/Pyrexus/Quanta-Share-Android?style=flat-square&color=176b48)](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest)
-[![Android](https://img.shields.io/badge/Android-8.0%2B-176b48?style=flat-square&logo=android&logoColor=white)](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest)
+[![Release](https://img.shields.io/github/v/release/Pyrexus/Quanta-Share-Releases?style=flat-square&color=176b48)](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest)
+[![Android](https://img.shields.io/badge/Android-8.0%2B-176b48?style=flat-square&logo=android&logoColor=white)](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest)
 [![Build](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml)
 [![License](https://img.shields.io/badge/License-MIT-171717?style=flat-square)](LICENSE)
 
-**[Download APK](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest/download/Quanta-Share.apk)** · [Release notes](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest) · [Web app](https://quanta-share.100coldice.workers.dev)
+**[Download APK](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest/download/Quanta-Share.apk)** · [Release notes](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest) · [Web app](https://quanta-share.100coldice.workers.dev)
 
 </div>
 
@@ -43,7 +43,7 @@ Native file sharing and your personal Quanta Cloud. Pick files, share one link, 
 
 ## Install & start sharing
 
-1. **[Download Quanta-Share.apk](https://github.com/Pyrexus/Quanta-Share-Android/releases/latest/download/Quanta-Share.apk)** and open it. Allow installation from your browser or file manager if Android asks. Requires **Android 8.0 or later**.
+1. **[Download Quanta-Share.apk](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest/download/Quanta-Share.apk)** and open it. Allow installation from your browser or file manager if Android asks. Requires **Android 8.0 or later**.
 2. Tap **Choose files**, select your files, choose batch or separate links, and share the finished link.
 
 To receive a file, open or paste a Quanta Share link, tap **Save file**, and choose its destination.

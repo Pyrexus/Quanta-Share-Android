@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReleasePolicyTest {
-    private val asset = ReleaseAsset("Quanta-Share.apk", "https://github.com/Pyrexus/Quanta-Share-Android/releases/download/v1.4.0/Quanta-Share.apk", 123456, "sha256:" + "b".repeat(64))
+    private val asset = ReleaseAsset("Quanta-Share.apk", "https://github.com/Pyrexus/Quanta-Share-Releases/releases/download/v1.4.0/Quanta-Share.apk", 123456, "sha256:" + "b".repeat(64))
     private val release = GitHubRelease("v1.4.0", assets = listOf(asset))
     @Test fun comparesNumericVersionsAndNeverOffersDowngrades() {
         assertTrue(ReleasePolicy.newer("v1.10.0", "1.9.9"))

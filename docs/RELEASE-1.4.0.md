@@ -8,4 +8,6 @@
 
 Android 8.0 or later. Install over the existing release app; no uninstall is needed. This version enables notifications for future releases. Android may ask you to allow notifications and installation from Quanta Share.
 
+Get signed releases from [Quanta Share Releases](https://github.com/Pyrexus/Quanta-Share-Releases/releases). The source repository stays private; update checks and downloads require no GitHub account.
+
 One-time sessions last up to 24 hours and end earlier if the link expires. Each file in a collection has its own download allowance. Expiring a public link does not delete its saved Cloud copy.

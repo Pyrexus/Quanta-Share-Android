@@ -8,7 +8,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 @Serializable data class AppRelease(val version: String, val url: String, val bytes: Long, val sha256: String? = null, val notes: String = "")
 
 object ReleasePolicy {
-    const val REPOSITORY = "Pyrexus/Quanta-Share-Android"
+    const val REPOSITORY = "Pyrexus/Quanta-Share-Releases"
     const val API_URL = "https://api.github.com/repos/$REPOSITORY/releases/latest"
     private val versionPattern = Regex("v?(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})")
     fun version(value: String): List<Int>? = versionPattern.matchEntire(value)?.groupValues?.drop(1)?.map { it.toInt() }

@@ -84,7 +84,7 @@ class CloudControlsTest {
 
     @Test fun updatePanelSeparatesDownloadFromVerifiedInstallation() {
         val downloads = AtomicInteger(); val installs = AtomicInteger()
-        val release = app.quantashare.android.update.AppRelease("1.5.0", "https://github.com/Pyrexus/Quanta-Share-Android/releases/download/v1.5.0/Quanta-Share.apk", 123456)
+        val release = app.quantashare.android.update.AppRelease("1.5.0", "https://github.com/Pyrexus/Quanta-Share-Releases/releases/download/v1.5.0/Quanta-Share.apk", 123456)
         var update by mutableStateOf(app.quantashare.android.update.UpdateState(release = release))
         compose.setContent {
             QuantaTheme(Preferences(theme = AppTheme.LIGHT)) {
