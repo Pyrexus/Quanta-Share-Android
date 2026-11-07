@@ -1,78 +1,127 @@
 <div align="center">
 
+<img src="docs/readme-assets/quanta-logo.svg" width="76" height="76" alt="Quanta Share" />
+
 # Quanta Share for Android
 
-**Big files. Small effort.**
+### Big files. Small effort.
 
-Native file sharing and your personal Quanta Cloud. Pick files, share one link, keep everything close.
+Native file sharing and personal cloud storage, built for Android.<br />Send a link. Keep your files close. Pick up where you left off.
 
-[![Release](https://img.shields.io/github/v/release/Pyrexus/Quanta-Share-Releases?style=flat-square&color=176b48)](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest)
-[![Android](https://img.shields.io/badge/Android-8.0%2B-176b48?style=flat-square&logo=android&logoColor=white)](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest)
-[![Build](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml)
-[![License](https://img.shields.io/badge/License-MIT-171717?style=flat-square)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Pyrexus/Quanta-Share-Releases?style=flat-square&color=425bf0)](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest) [![Android](https://img.shields.io/badge/Android-8.0%2B-425bf0?style=flat-square&logo=android&logoColor=white)](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest) [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-334155?style=flat-square&logo=githubactions&logoColor=white)](https://github.com/Pyrexus/Quanta-Share-Android/actions/workflows/android.yml) [![License](https://img.shields.io/badge/License-MIT-334155?style=flat-square)](LICENSE)
 
-**[Download APK](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest/download/Quanta-Share.apk)** · [Release notes](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest) · [Web app](https://quanta-share.100coldice.workers.dev)
+**[Download APK](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest/download/Quanta-Share.apk)** · **[Release notes](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest)** · [Open web app](https://quanta-share.100coldice.workers.dev) · [API documentation](https://quanta-share.100coldice.workers.dev/docs)
 
 </div>
 
-## Features
+## Built for everyday sharing
 
-- **Instant sharing** — upload without signing up; send files directly from Android's Share menu.
-- **Any file format** — photos, videos, documents, archives, and everything in between.
-- **Batch sharing** — one compact link for selected files, with a swipeable media collection.
-- **Resumable transfers** — real progress, upload/download speed, time remaining, pause, resume, retry, and cancellation recovery.
-- **Continuous uploads** — one persistent connection overlaps sending and storage, with immediate sending for files whose size is known.
-- **Verified downloads** — SHA-256 checks before files are saved to your chosen folder.
-- **Link controls** — optional expiry and one-time downloads, with resumable sessions and continued access to your own Cloud files.
-- **In-app updates** — GitHub release notifications, Android Download Manager, and verified installation that preserves app data.
-- **Quanta Cloud** — sign in with Google to restore your library across devices, with folders, search, media filters, usage statistics, rename, move, and downloads.
-- **Native previews** — images with pinch and pan, animated GIFs, video, audio, multipage PDFs, text, and information for other files.
-- **Personal sharing** — use your Google name and photo, or share files anonymously; account settings live in Profile.
-- **Beautiful QR sharing** — export a styled PNG with the Quanta logo.
-- **Material 3** — Sora + Inter, smooth motion, clear light mode, and true OLED black.
-- **Privacy controls** — encrypted cloud sessions, local history, and transfer copies, with optional biometric/device lock. Screenshots are available.
-- **Thoughtful defaults** — smooth motion and unmetered-network options; no ads or analytics SDKs.
+Quanta Share is a native Android client for sharing original files and managing a personal Quanta Cloud library. Share without an account, or sign in with Google to keep your files available across devices. This repository contains the Android application and its build, signing, and device-test workflows.
 
-## Screenshots
+| Capability | What you can do |
+| :--- | :--- |
+| **↗ Continuous transfers** | Start sending known-size files directly, follow live speed and ETA, and pause, resume, retry, or cancel transfers. |
+| **☁ Personal cloud** | Browse folders, search files, filter media, inspect storage use, rename and move entries, and retrieve originals. |
+| **⏱ Sharing controls** | Choose an expiry or keep a link open. Permit one resumable download session per file. |
+| **▦ Batch sharing** | Share several files through one compact link with a swipeable collection. |
+| **◈ Native previews** | Inspect images, GIFs, video, audio, multipage PDFs, and text. Export branded QR cards for your links. |
+| **↓ Verified downloads** | Download bounded ranges and check SHA-256 before saving the file to your chosen destination. |
+| **⟳ App updates** | Receive release notifications, download with Android Download Manager, and open the package installer after verification. |
+| **◐ Android-first design** | Jetpack Compose, Material 3, Sora and Inter, readable light mode, OLED dark mode, and optional device or biometric lock. |
+
+## A closer look
 
 <p align="center">
-  <img src="docs/screenshots/home-light.png" width="300" alt="Quanta Share home in light mode" />
-  &nbsp;
-  <img src="docs/screenshots/home-oled.png" width="300" alt="Quanta Share home in OLED black mode" />
+  <img src="docs/readme-assets/android-home.png" width="280" alt="Quanta Share 1.4.0 Android home screen in light mode" />
+  &nbsp;&nbsp;
+  <img src="docs/readme-assets/android-share.png" width="280" alt="Android sharing screen with expiry and one-time download controls" />
 </p>
 
-## Install & start sharing
+*Release home screen and sharing controls. The example file is synthetic.*
 
-1. **[Download Quanta-Share.apk](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest/download/Quanta-Share.apk)** and open it. Allow installation from your browser or file manager if Android asks. Requires **Android 8.0 or later**.
-2. Tap **Choose files**, select your files, choose batch or separate links, and share the finished link.
+## Install and start sharing
 
-To receive a file, open or paste a Quanta Share link, tap **Save file**, and choose its destination.
+1. **[Download Quanta-Share.apk](https://github.com/Pyrexus/Quanta-Share-Releases/releases/latest/download/Quanta-Share.apk)** from the public release channel. Android **8.0 or later** is required.
+2. Open the APK and allow installation from your browser or file manager if Android requests it.
+3. Choose files in the app or use Android's Share menu. Select separate links or a batch, choose any sharing limits, and send the finished link.
 
-## Tech stack
+To receive a file, open or paste a Quanta Share link and choose where to save the original. Sign in from **Profile** to retain uploads in your Cloud library and restore it on another device.
 
-| Area | Technology |
-| --- | --- |
-| Language & UI | Kotlin · Jetpack Compose · Material 3 |
-| Networking | OkHttp · Quanta Share HTTPS API |
-| Background transfers | Android user-initiated jobs · WorkManager |
+### Updates that keep your data
+
+Use **Profile → App updates** to check manually. Stable releases are also checked at launch and through Android's background scheduler; notifications depend on your notification settings. Background checks can be deferred by the operating system.
+
+The app uses Android Download Manager, verifies the package and signing identity, and then opens Android's package installer for your confirmation. Official updates retain the same application ID and signing certificate to preserve app data. Do not uninstall the existing app before updating.
+
+**[Public release channel](https://github.com/Pyrexus/Quanta-Share-Releases)** · [Update and signing details](docs/BUILD.md#in-app-updates)
+
+## Sharing and storage behavior
+
+- **Expiry starts after publication.** Choose a lifetime for the shared link, or leave it open until revoked or removed.
+- **One-time means one resumable session.** The recipient can retry or seek for up to 24 hours within the link's expiry. One-time links do not expose previews.
+- **Your Cloud copy stays separate.** Expired or used public links do not remove the file from your signed-in library.
+- **Transfers stay bounded.** Known-size files start sending without a complete preparation copy. Providers that cannot report a size may require preparation first.
+- **Files remain original.** Sharing preserves the original format; preview support depends on the file type and device.
+
+Storage capacity, availability, and transfer speed depend on the service and network. Keep independent copies of important files. Removing local history does not delete hosted content.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI[Compose interface] --> Transfers[Transfer coordinator]
+    Transfers --> API[Quanta Share API]
+    API --> Cloud[Quanta Cloud]
+    Transfers --> Device[Android storage]
+```
+
+| Layer | Implementation |
+| :--- | :--- |
+| Language and UI | Kotlin · Jetpack Compose · Material 3 |
+| Networking | OkHttp · HTTPS · continuous WebSocket uploads |
+| Background transfers | User-initiated Android jobs · WorkManager |
+| Account sign-in | Credential Manager · Firebase Authentication · Google |
 | Local protection | Android Keystore · AES-256-GCM |
-| File integrity | SHA-256 · verified, bounded download ranges |
-| Build & CI | Gradle · GitHub Actions · JVM + Android emulator tests |
+| File integrity | SHA-256 · validated HTTP ranges |
+| Updates | Public GitHub releases · Download Manager · package installer |
+| Build and verification | Gradle · GitHub Actions · JVM and emulator tests |
 
-## Privacy & hosting
+## Development
 
-Published links have **no scheduled expiry**. Anyone with a link or QR code can download its file. Device storage, service capacity, availability, and content rules apply. Removing local history does not delete hosted files; keep your own copies of important data.
+Use **JDK 17** and **Android SDK platform 36**, or open the repository in Android Studio. The checked-in Gradle wrapper selects and verifies the required Gradle distribution.
 
-## Development & support
+```sh
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug
+```
 
-Every push builds an APK and runs automated checks. Trusted pushes to `main` also build signed release APKs and app bundles. Use **GitHub Releases** for the installable app; development artifacts are retained for 30 days.
+On Windows, use `gradlew.bat` in place of `./gradlew`. The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-[Build & signing](docs/BUILD.md) · [Firebase setup](docs/FIREBASE.md) · [API guide](docs/API.md) · [Security](SECURITY.md) · [Licenses](docs/THIRD_PARTY_NOTICES.md)
+| Documentation | Purpose |
+| :--- | :--- |
+| [Build and signing](docs/BUILD.md) | Local builds, CI artifacts, signing identity, and release publishing |
+| [Firebase setup](docs/FIREBASE.md) | Configure Google sign-in for development and release builds |
+| [API guide](docs/API.md) | Client integration and transfer behavior |
+| [Security](SECURITY.md) | Protection model and private vulnerability reporting |
+| [Third-party notices](docs/THIRD_PARTY_NOTICES.md) | Dependency licenses and acknowledgments |
 
-For help, use **Profile → Support & report misuse** or [GitHub Issues](https://github.com/Pyrexus/Quanta-Share-Android/issues). Report security issues privately as described in [SECURITY.md](SECURITY.md).
+CI checks JVM tests, lint, APK builds, and native emulator behavior. Trusted `main` builds produce signed artifacts; the public release repository hosts installable versions. Live service-transfer tests are opt-in and use synthetic data.
+
+## Security and privacy
+
+Cloud content uses **service-managed encryption at rest**, not end-to-end encryption. The service owner can retrieve files for support and operations. Local account sessions and private transfer state use Android's protection facilities. The app contains no owner or storage-service credentials, advertising integration, or analytics SDK.
+
+Download verification checks integrity and application identity; it does not determine whether a shared file is safe to open. Use files from trusted sources. Report vulnerabilities privately through [SECURITY.md](SECURITY.md), and keep credentials and active private links out of public reports.
+
+## Contributing and support
+
+Use **Profile → Support & report misuse** for service support, or [Issues](https://github.com/Pyrexus/Quanta-Share-Android/issues) for reproducible application bugs and focused proposals. Contributors with source access should follow the existing Kotlin conventions and include relevant unit or device validation.
+
+Looking for the server or web interface? Visit the [Quanta Share repository](https://github.com/Pyrexus/Quanta-Share). Public downloads remain available through [Quanta Share Releases](https://github.com/Pyrexus/Quanta-Share-Releases).
+
+---
 
 <div align="center">
 
-A project from **Quanta Labs** · Open source under the **[MIT License](LICENSE)**
+A project from **Quanta Labs** · Released under the **[MIT License](LICENSE)**
 
 </div>

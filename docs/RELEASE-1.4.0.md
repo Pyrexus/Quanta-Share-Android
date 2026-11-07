@@ -4,7 +4,7 @@
 - Set link expiry to 1 hour, 1 day, 7 days, or 30 days, and optionally allow one recipient per file. Interrupted one-time downloads can resume within their reserved session.
 - Keep accessing your own Cloud files after a public link expires or is used.
 - Enjoy a heavier headline, clearer light-mode text and surfaces, and updated Quanta Labs branding.
-- Retain fast continuous uploads and verified, resumable downloads.
+- Improve large-download recovery and integrity checks, verified with a complete 1 GB transfer.
 
 Android 8.0 or later. Install over the existing release app; no uninstall is needed. This version enables notifications for future releases. Android may ask you to allow notifications and installation from Quanta Share.
 

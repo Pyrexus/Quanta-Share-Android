@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Quanta Share">
+  <rect width="64" height="64" rx="16" fill="#3f62e8"/>
+  <g fill="none" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#fff" d="M20 39C13 39 9 34 9 29c0-6 4-10 10-10 1-8 6-12 13-12 8 0 14 6 14 14 7 0 12 5 12 11 0 7-5 11-12 11"/>
+    <path stroke="#86e2f8" d="M25 24h11l7 7v24H25Z M36 24v7h7 M30 39h8 M30 46h6"/>
+  </g>
+</svg>
