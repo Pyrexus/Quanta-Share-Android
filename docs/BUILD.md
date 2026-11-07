@@ -26,6 +26,14 @@ Public release certificate SHA-256:
 9C:A9:5A:2D:1B:BF:61:21:E3:77:56:11:A7:FF:08:50:D6:B7:1E:98:7B:85:48:8C:46:F6:B9:32:69:51:0F:D4
 ```
 
+## In-app updates
+
+Starting with 1.4.0, release builds check the public GitHub `releases/latest` endpoint at launch (at most every six hours) and through a 12-hour periodic WorkManager job. Android can defer background checks for battery or network conditions. Profile also offers a manual check. Debug builds do not offer production APK installation.
+
+Publish stable releases with a semantic `vMAJOR.MINOR.PATCH` tag and a signed asset named `Quanta-Share.apk`. The app ignores drafts, prereleases, same/older versions, foreign URLs, malformed digests, and unreasonable asset sizes. Android Download Manager saves the APK in the app's external files directory. Before opening Android's package installer, the app copies the APK into private internal storage, verifies size, the GitHub SHA-256 digest when available, package name, exact version name, increasing version code, and the installed app's signing certificate, then exposes only the verified private file through a narrow FileProvider. This prevents another app changing the checked bytes on older Android storage models. Installation always requires the user's Android confirmation. Keep signing identity and application ID unchanged to preserve application data.
+
+The download-complete receiver only schedules reconciliation for the recorded Download Manager ID. It treats the broadcast as a hint and independently queries Download Manager and verifies the APK. Downloads and update availability remain visible in Profile when notification permission is denied.
+
 ## APKs from GitHub Actions
 
 Every push runs `.github/workflows/android.yml`. The build job runs JVM tests, debug and release lint, and builds both APK variants plus an app bundle. Debug APKs are attached to every successful run. Trusted pushes to `main` also produce signed release APKs and app bundles. Artifacts remain downloadable for 30 days; published GitHub release assets provide the stable download.

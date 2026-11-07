@@ -100,8 +100,10 @@ import kotlinx.coroutines.launch
                         Text("${FileRules.size(file.size)} · ${FileRules.kind(file.name, file.mime)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                TextButton({ preview = !preview }) { Icon(if (preview) QuantaIcons.Close else QuantaIcons.Play, null, Modifier.size(18.dp)); Text(if (preview) "Close preview" else "Preview file", Modifier.padding(start = 8.dp)) }
-                if (preview) MediaPreview(file.name, file.mime, file.size, state.token)
+                if (!file.one_time) TextButton({ preview = !preview }) { Icon(if (preview) QuantaIcons.Close else QuantaIcons.Play, null, Modifier.size(18.dp)); Text(if (preview) "Close preview" else "Preview file", Modifier.padding(start = 8.dp)) }
+                if (preview && !file.one_time) MediaPreview(file.name, file.mime, file.size, state.token)
+                if (file.one_time) Text("One-time download. Preview is disabled; save the file to claim it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                file.expires_at?.let { Text("Expires ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Button({ state.token?.let { actions.download(it, file) } }, Modifier.fillMaxWidth().height(54.dp).testTag("receive.download"), enabled = !state.loading) {
                     Icon(QuantaIcons.Download, null, Modifier.size(19.dp)); Spacer(Modifier.size(10.dp)); Text("Save file")
                 }
@@ -120,7 +122,7 @@ import kotlinx.coroutines.launch
     var previewUri by remember(files) { mutableStateOf<String?>(null) }
     ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(17.dp)) {
-            Eyebrow("FROM ANOTHER APP, WITH YOUR SAY-SO", QuantaIcons.Upload)
+            Eyebrow("YOUR FILES, YOUR CHOICE", QuantaIcons.Upload)
             Text("Ready to share?", style = MaterialTheme.typography.headlineMedium)
             Text("${files.size} file${if (files.size == 1) "" else "s"} selected. ${if (files.size > 1 && preferences.batchUpload) "One link, one beautiful collection." else "A private link for each file."}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             files.forEach { file ->
@@ -136,6 +138,16 @@ import kotlinx.coroutines.launch
             if (files.size > 1) UploadOption("Batch upload", "One link with a swipeable gallery", preferences.batchUpload) { value -> actions.preferences { it.copy(batchUpload = value) } }
             UploadOption("Save to Quanta Cloud", "Keep these files in your personal cloud", preferences.saveToCloud) { value -> actions.preferences { it.copy(saveToCloud = value) } }
             UploadOption(if (preferences.displayName.isNotBlank()) "Share as ${preferences.displayName}" else "Share with your name", if (preferences.displayName.isBlank()) "Set your name in Profile first" else "Turn off to share anonymously", preferences.shareWithName, preferences.displayName.isNotBlank()) { value -> actions.preferences { it.copy(shareWithName = value) } }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Link expiry", style = MaterialTheme.typography.titleSmall)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(null to "Never", 3600L to "1 hour", 86400L to "1 day", 604800L to "7 days", 2592000L to "30 days").forEach { (seconds, label) ->
+                        androidx.compose.material3.FilterChip(selected = preferences.shareExpiresIn == seconds, onClick = { actions.preferences { it.copy(shareExpiresIn = seconds) } }, label = { Text(label) }, enabled = !submitting)
+                    }
+                }
+                Text("Starts when the upload completes. Your Cloud copy is kept.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            UploadOption("One-time download", "One recipient per file. Interrupted downloads can resume.", preferences.oneTimeShare, !submitting, tag = "incoming.oneTime") { value -> actions.preferences { it.copy(oneTimeShare = value) } }
             Button(confirm, Modifier.fillMaxWidth().height(54.dp).testTag("incoming.confirm"), enabled = !submitting) {
                 if (submitting) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Spacer(Modifier.size(10.dp)) }
                 Text(if (submitting) "Starting upload…" else "Share ${if (files.size == 1) "file" else "files"}")
@@ -144,10 +156,10 @@ import kotlinx.coroutines.launch
         }
     }
 }
-@Composable private fun UploadOption(title: String, detail: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
+@Composable private fun UploadOption(title: String, detail: String, checked: Boolean, enabled: Boolean = true, tag: String = "", change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.titleSmall); Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        Switch(checked, change, enabled = enabled)
+        Switch(checked, change, enabled = enabled, modifier = if (tag.isEmpty()) Modifier else Modifier.testTag(tag))
     }
 }
 @Composable fun CollectionViewer(collection: SharedCollection, actions: AppActions) {
@@ -160,9 +172,10 @@ import kotlinx.coroutines.launch
             val file = collection.files[index]
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(file.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                MediaPreview(file.name, file.mime, file.size, file.share.token)
+                if (!file.share.one_time) MediaPreview(file.name, file.mime, file.size, file.share.token)
+                else Text("One-time download · preview unavailable", style = MaterialTheme.typography.bodyMedium)
                 Text(FileRules.size(file.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button({ actions.download(file.share.token, SharedFile(file.name, file.size, file.mime, file.created_at, file.share.download_url, collection.sender_name, file.share.preview_url)) }, Modifier.fillMaxWidth()) { Text("Download this file") }
+                Button({ actions.download(file.share.token, SharedFile(file.name, file.size, file.mime, file.created_at, file.share.download_url, collection.sender_name, file.share.preview_url, file.share.expires_at, file.share.one_time)) }, Modifier.fillMaxWidth()) { Text("Download this file") }
             }
         }
         if (collection.files.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

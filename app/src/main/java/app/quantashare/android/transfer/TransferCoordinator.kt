@@ -70,7 +70,7 @@ class TransferCoordinator(
                 val jobId = nextJobId(used).also { used.add(it) }
                 TransferRecord(UUID.randomUUID().toString(), jobId, TransferKind.UPLOAD, FileRules.name(file.name), FileRules.mime(file.mime), file.size, sourceUri = file.uri,
                     localUri = file.uri, batchId = batchId, senderName = sender, saveToCloud = preferences.saveToCloud && identity?.firebaseUid != null,
-                    cloudFolderId = folderId, cloudProfileId = identity?.id)
+                    cloudFolderId = folderId, cloudProfileId = identity?.id, shareExpiresIn = preferences.shareExpiresIn, oneTimeShare = preferences.oneTimeShare)
             }.also { repository.add(it) }
         }
         rows.forEach { schedule(it) }; rows.size
@@ -81,7 +81,8 @@ class TransferCoordinator(
             repository.awaitLoaded()
             TransferRecord(UUID.randomUUID().toString(), nextJobId(repository.state.value.records.map { it.jobId }.toSet()), TransferKind.DOWNLOAD,
                 FileRules.name(file.name), FileRules.mime(file.mime), file.size, destinationUri = destination,
-                shareToken = token, shareUrl = api.urls.shareUrl(token)).also { repository.add(listOf(it)) }
+                shareToken = token, shareUrl = api.urls.shareUrl(token), oneTimeShare = file.one_time, shareExpiresAt = file.expires_at,
+                privateCloudFileId = file.cloud_file_id, cloudProfileId = if (file.cloud_file_id != null) repository.state.value.cloudIdentity?.id else null).also { repository.add(listOf(it)) }
         }
         schedule(record)
     }
@@ -159,10 +160,11 @@ class TransferCoordinator(
                     if (state.state == "completed") {
                         val completed = api.complete(item.uploadId, item.uploadToken)
                         if (completed !is Completion.Published || completed.value.file.size != item.size) throw TransferFailure("CANCEL_UNCONFIRMED", "This upload has already finished. Resume to retrieve its share link.")
-                        val metadata = api.head(completed.value.share.token)
-                        if (metadata.sha256 != item.sha256) throw TransferFailure("HASH_MISMATCH", "This file could not be verified. Contact support.")
+                        val metadata = if (completed.value.file.sha256 == null) api.head(completed.value.share.token) else null
+                        if (metadata?.size?.let { it != item.size } == true || (completed.value.file.sha256 ?: metadata?.sha256) != item.sha256)
+                            throw TransferFailure("HASH_MISMATCH", "This file could not be verified. Contact support.")
                         repository.update(id, item.epoch) { it.copy(status = TransferStatus.COMPLETE, shareToken = completed.value.share.token, shareUrl = completed.value.share.url,
-                            shortUrl = completed.value.share.short_url, fileId = completed.value.file.id,
+                            shortUrl = completed.value.share.short_url, fileId = completed.value.file.id, shareExpiresAt = completed.value.share.expires_at, oneTimeShare = completed.value.share.one_time,
                             uploadId = if ((!it.saveToCloud || it.cloudProfileId == null) && it.batchId == null) null else it.uploadId,
                             uploadToken = if ((!it.saveToCloud || it.cloudProfileId == null) && it.batchId == null) null else it.uploadToken,
                             cacheReady = false, cachedBytes = 0, progressBytes = it.size, error = "This upload finished before cancellation.") }
@@ -189,7 +191,7 @@ class TransferCoordinator(
     private suspend fun finishCancellation(item: TransferRecord) {
         val deleted = if (item.kind == TransferKind.DOWNLOAD && item.destinationUri != null) content.deleteDestination(item.destinationUri) else true
         repository.update(item.id, item.epoch) { it.copy(status = TransferStatus.CANCELLED, uploadId = null, uploadToken = null, sourceUri = null,
-            localUri = null, cacheReady = false, cachedBytes = 0, error = if (!deleted) "A partial file may remain in the folder you selected." else null) }
+            localUri = null, cacheReady = false, cachedBytes = 0, downloadSession = null, downloadSessionExpiresAt = null, error = if (!deleted) "A partial file may remain in the folder you selected." else null) }
         listOfNotNull(item.sourceUri, item.localUri).distinct().forEach(content::releaseSource); cache.delete(item.id)
     }
     suspend fun remove(id: String) = withContext(Dispatchers.IO) {
@@ -212,8 +214,6 @@ class TransferCoordinator(
             // Retained unfinished uploads must be cancelled rather than silently losing their capabilities.
             require(repository.error.value != null || repository.state.value.records.none { it.kind == TransferKind.UPLOAD && it.status !in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED) })
             repository.state.value.records.forEach { stop(it); runCatching { cache.delete(it.id) }; listOfNotNull(it.sourceUri, it.localUri).distinct().forEach(content::releaseSource) }
-            if (Build.VERSION.SDK_INT >= 34) context.getSystemService(JobScheduler::class.java).cancelAll()
-            else WorkManager.getInstance(context).cancelAllWork()
             cache.clear()
             repository.reset(keepPreferences = true)
         }

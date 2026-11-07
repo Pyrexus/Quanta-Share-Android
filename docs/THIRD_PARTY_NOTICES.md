@@ -15,4 +15,6 @@ The release app uses the following open-source projects. Their transitive runtim
 
 Full Apache and font license texts are packaged in `app/src/main/assets/licenses`. Font copyright notices are included in their corresponding OFL files. Versions are pinned in `gradle/libs.versions.toml`; dependency updates are reviewed through Dependabot.
 
+The hero uses a static 800-weight instance of the bundled Sora variable font (`sora_extrabold.ttf`), generated with fontTools' variable-font instancer. Its upstream copyright and SIL Open Font License remain included.
+
 Development-only dependencies include JUnit, AndroidX Test, Espresso, MockWebServer, OkHttp TLS, and Compose tooling. JUnit 4 is licensed under EPL 1.0; the AndroidX, OkHttp, and Compose development tools above use Apache 2.0. These test and preview tools are not included in the minified release app.

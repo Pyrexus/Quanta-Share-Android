@@ -65,9 +65,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** Native, inline previews use only the trusted Quanta origin or a user-selected content URI. */
-@Composable fun MediaPreview(name: String, mime: String, size: Long, token: String? = null, sourceUri: String? = null, thumbnail: Boolean = false) {
+@Composable fun MediaPreview(name: String, mime: String, size: Long, token: String? = null, sourceUri: String? = null, thumbnail: Boolean = false, cloudFileId: String? = null) {
     val context = LocalContext.current
     val graph = (context.applicationContext as QuantaApplication).graph
+    val privateAccess by produceState<Pair<Boolean, app.quantashare.android.network.CloudAccess?>>(false to null, cloudFileId) {
+        val access = if (cloudFileId != null) withContext(Dispatchers.IO) {
+            runCatching { graph.accounts.ensureCloudIdentity(graph.repository, graph.api) }.getOrNull()
+                ?.let { app.quantashare.android.network.CloudAccess(cloudFileId, it.token) }
+        } else null
+        value = true to access
+    }
+    val cloudAccess = privateAccess.second
     var localFailed by remember(token, sourceUri) { mutableStateOf(false) }
     val source by produceState<Pair<Boolean, String?>>(false to null, token, sourceUri, localFailed) {
         val candidate = if (localFailed) null else sourceUri ?: token?.let { graph.repository.localSource(it) }
@@ -80,18 +88,20 @@ import kotlinx.coroutines.withContext
             }.getOrDefault(false) }
         }
     }
-    if (!source.first) {
+    if (!source.first || source.second == null && cloudFileId != null && cloudAccess == null) {
         Box(Modifier.fillMaxWidth().then(if (thumbnail) Modifier.fillMaxSize() else Modifier.height(120.dp)).background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) { FileBadge(name, mime, large = true) }
-    } else MediaPreviewContent(name, mime, size, token, source.second, thumbnail) { if (source.second != null && token != null) localFailed = true }
+        if (!thumbnail && privateAccess.first && cloudFileId != null && cloudAccess == null) Text("Reconnect your account to preview this Cloud file.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else MediaPreviewContent(name, mime, size, token, source.second, thumbnail, cloudAccess) { if (source.second != null && token != null) localFailed = true }
 }
 
-@Composable private fun MediaPreviewContent(name: String, mime: String, size: Long, token: String?, sourceUri: String?, thumbnail: Boolean, localFailure: () -> Unit) {
+@Composable private fun MediaPreviewContent(name: String, mime: String, size: Long, token: String?, sourceUri: String?, thumbnail: Boolean, cloud: app.quantashare.android.network.CloudAccess?, localFailure: () -> Unit) {
     val context = LocalContext.current
     val api = (context.applicationContext as QuantaApplication).graph.api
-    val source = sourceUri ?: token?.let { api.urls.previewUrl(it).toString() } ?: run { FileBadge(name, mime, large = true); return }
+    val headers = if (sourceUri == null && cloud != null) mapOf("Authorization" to "Bearer ${cloud.profileToken}") else emptyMap()
+    val source = sourceUri ?: cloud?.let { api.cloudPreviewUrl(it.fileId) } ?: token?.let { api.urls.previewUrl(it).toString() } ?: run { FileBadge(name, mime, large = true); return }
     val kind = FileRules.kind(name, mime)
     when {
-        kind == "Image" && !thumbnail && Build.VERSION.SDK_INT >= 28 && (mime == "image/gif" || name.endsWith(".gif", true)) -> AnimatedImagePreview(source, sourceUri, token)
+        kind == "Image" && !thumbnail && Build.VERSION.SDK_INT >= 28 && (mime == "image/gif" || name.endsWith(".gif", true)) -> AnimatedImagePreview(source, sourceUri, token, cloud)
         kind == "Image" -> {
             var failed by remember(source) { mutableStateOf(false) }
             val bitmap by produceState<Bitmap?>(null, source) {
@@ -110,7 +120,7 @@ import kotlinx.coroutines.withContext
                             if (local != null) return@runCatching local
                             if (token == null) error("Unavailable")
                         }
-                        val bytes = api.previewBytes(checkNotNull(token), if (thumbnail) 10 * 1024 * 1024 else 32 * 1024 * 1024)
+                        val bytes = api.previewBytes(checkNotNull(token), if (thumbnail) 10 * 1024 * 1024 else 32 * 1024 * 1024, cloud)
                         try {
                             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -138,7 +148,7 @@ import kotlinx.coroutines.withContext
             var failed by remember(source) { mutableStateOf(false) }
             DisposableEffect(player) {
                 player.setMediaController(controller); controller.setAnchorView(player)
-                player.setVideoURI(Uri.parse(source))
+                player.setVideoURI(Uri.parse(source), headers)
                 player.setOnErrorListener { _, _, _ -> failed = true; localFailure(); true }
                 onDispose { player.stopPlayback() }
             }
@@ -156,7 +166,7 @@ import kotlinx.coroutines.withContext
             var failed by remember(source) { mutableStateOf(false) }
             DisposableEffect(player) {
                 runCatching {
-                    player.setDataSource(context, Uri.parse(source)); player.setOnPreparedListener { ready = true; duration = it.duration.coerceAtLeast(1) }
+                    player.setDataSource(context, Uri.parse(source), headers); player.setOnPreparedListener { ready = true; duration = it.duration.coerceAtLeast(1) }
                     player.setOnCompletionListener { playing = false; position = 0 }
                     player.setOnErrorListener { _, _, _ -> failed = true; localFailure(); true }; player.prepareAsync()
                 }.onFailure { failed = true; localFailure() }
@@ -170,8 +180,8 @@ import kotlinx.coroutines.withContext
                 TextButton({ if (playing) player.pause() else player.start(); playing = !playing }, enabled = ready) { Icon(if (playing) QuantaIcons.Pause else QuantaIcons.Play, null, Modifier.size(22.dp)); Text(if (failed) "Audio unavailable" else if (!ready) "Loading audio…" else if (playing) "Pause" else "Play audio", Modifier.padding(start = 8.dp)) }
             }
         }
-        (mime == "application/pdf" || name.endsWith(".pdf", true)) && !thumbnail -> PdfPreview(source, sourceUri, token)
-        mime.startsWith("text/") && !thumbnail -> TextPreview(source, sourceUri, token)
+        (mime == "application/pdf" || name.endsWith(".pdf", true)) && !thumbnail -> PdfPreview(source, sourceUri, token, cloud)
+        mime.startsWith("text/") && !thumbnail -> TextPreview(source, sourceUri, token, cloud)
         !thumbnail -> {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 FileBadge(name, mime, large = true)
@@ -185,14 +195,14 @@ import kotlinx.coroutines.withContext
 }
 
 @RequiresApi(28)
-@Composable private fun AnimatedImagePreview(source: String, sourceUri: String?, token: String?) {
+@Composable private fun AnimatedImagePreview(source: String, sourceUri: String?, token: String?, cloud: app.quantashare.android.network.CloudAccess?) {
     val context = LocalContext.current
     val api = (context.applicationContext as QuantaApplication).graph.api
     var failed by remember(source) { mutableStateOf(false) }
     val drawable by produceState<Drawable?>(null, source) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val bytes = sourcePreviewBytes(context, sourceUri, token, 32 * 1024 * 1024)
+                val bytes = sourcePreviewBytes(context, sourceUri, token, 32 * 1024 * 1024, cloud)
                 ImageDecoder.decodeDrawable(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes))) { decoder, info, _ ->
                     val largest = maxOf(info.size.width, info.size.height)
                     if (largest > 2048) decoder.setTargetSize((info.size.width.toLong() * 2048 / largest).toInt().coerceAtLeast(1), (info.size.height.toLong() * 2048 / largest).toInt().coerceAtLeast(1))
@@ -207,13 +217,13 @@ import kotlinx.coroutines.withContext
     }
 }
 
-@Composable private fun TextPreview(source: String, sourceUri: String?, token: String?) {
+@Composable private fun TextPreview(source: String, sourceUri: String?, token: String?, cloud: app.quantashare.android.network.CloudAccess?) {
     val context = LocalContext.current
     val api = (context.applicationContext as QuantaApplication).graph.api
     val text by produceState<String?>(null, source) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val bytes = sourcePreviewBytes(context, sourceUri, token, 128 * 1024)
+                val bytes = sourcePreviewBytes(context, sourceUri, token, 128 * 1024, cloud)
                 try { bytes.toString(Charsets.UTF_8) } finally { bytes.fill(0) }
             }.getOrElse { "Download this document to open the full preview." }
         }
@@ -229,15 +239,15 @@ private fun readPreview(input: java.io.InputStream, maximum: Int): ByteArray {
     return output.toByteArray()
 }
 
-private suspend fun sourcePreviewBytes(context: android.content.Context, sourceUri: String?, token: String?, maximum: Int): ByteArray {
+private suspend fun sourcePreviewBytes(context: android.content.Context, sourceUri: String?, token: String?, maximum: Int, cloud: app.quantashare.android.network.CloudAccess?): ByteArray {
     if (sourceUri != null) {
         val local = runCatching { context.contentResolver.openInputStream(Uri.parse(sourceUri))?.use { readPreview(it, maximum) } ?: error("Unavailable") }.getOrNull()
         if (local != null) return local
     }
-    return (context.applicationContext as QuantaApplication).graph.api.previewBytes(checkNotNull(token), maximum)
+    return (context.applicationContext as QuantaApplication).graph.api.previewBytes(checkNotNull(token), maximum, cloud)
 }
 
-@Composable private fun PdfPreview(source: String, sourceUri: String?, token: String?) {
+@Composable private fun PdfPreview(source: String, sourceUri: String?, token: String?, cloud: app.quantashare.android.network.CloudAccess?) {
     val context = LocalContext.current
     val api = (context.applicationContext as QuantaApplication).graph.api
     val temp = remember(source) { File.createTempFile("quanta-preview-", ".pdf", context.cacheDir) }
@@ -254,7 +264,7 @@ private suspend fun sourcePreviewBytes(context: android.content.Context, sourceU
                     val buffer = ByteArray(64 * 1024); var bytes = 0L
                     while (true) { val read = input.read(buffer); if (read < 0) break; bytes += read; require(bytes <= 512L * 1024 * 1024); output.write(buffer, 0, read) }
                 } } ?: kotlin.error("Unavailable"); true }.getOrDefault(false)
-                if (!copiedLocal) api.previewFile(checkNotNull(token), temp)
+                if (!copiedLocal) api.previewFile(checkNotNull(token), temp, cloud = cloud)
                 ready = true
             }.onFailure { error = "This PDF could not be previewed. Download it to open." }
         }

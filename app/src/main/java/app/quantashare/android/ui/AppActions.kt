@@ -16,7 +16,7 @@ data class TransientState(val receive: ReceiveState = ReceiveState(), val incomi
     val service: ServiceStatus = ServiceStatus(), val route: String? = null, val cloud: CloudListing = CloudListing(), val cloudLoading: Boolean = false,
     val cloudError: String? = null, val cloudFolderId: String? = null, val cloudFolderName: String = "My Cloud", val incomingSubmitting: Boolean = false,
     val authSignedIn: Boolean = false, val authLoading: Boolean = false, val authError: String? = null, val cloudSort: String = "latest",
-    val duplicateUpload: DuplicateUploadPrompt? = null)
+    val duplicateUpload: DuplicateUploadPrompt? = null, val update: app.quantashare.android.update.UpdateState = app.quantashare.android.update.UpdateState())
 
 /** Platform actions stay out of the composables so the real screens can be tested independently. */
 data class AppActions(
@@ -62,4 +62,8 @@ data class AppActions(
     val signOut: () -> Unit = {},
     val openSettings: () -> Unit = {},
     val sortCloud: (String) -> Unit = {},
+    val checkUpdate: () -> Unit = {},
+    val downloadUpdate: () -> Unit = {},
+    val installUpdate: () -> Unit = {},
+    val updateNotifications: () -> Unit = {},
 )

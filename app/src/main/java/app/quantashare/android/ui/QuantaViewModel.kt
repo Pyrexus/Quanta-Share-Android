@@ -65,6 +65,7 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     var abuseEmail: String? = null
         private set
     init {
+        viewModelScope.launch { graph.updates.state.collect { update -> mutable.update { it.copy(update = update) } } }
         guarded {
             try {
                 graph.repository.awaitLoaded()
@@ -99,6 +100,9 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         notice("Download added. We’ll verify it before saving.")
     }
     fun notice(text: String) { notices.tryEmit(text) }
+    fun checkUpdate() = guarded { graph.updates.check(force = true) }
+    fun downloadUpdate() = guarded { graph.updates.download() }
+    fun refreshUpdate() = guarded { graph.updates.refreshDownload(); graph.updates.check() }
     private fun guarded(block: suspend () -> Unit) = viewModelScope.launch {
         try { block() }
         catch (cancelled: CancellationException) { throw cancelled }

@@ -12,6 +12,7 @@ The base origin is configured at build time. Users cannot change it in the app. 
 | Verify and publish | `POST /v1/public/uploads/{id}/complete` | Upload bearer token |
 | Abort unfinished upload | `DELETE /v1/public/uploads/{id}` | Upload bearer token |
 | Share metadata | `GET /v1/public/shares/{token}` | Link capability |
+| Reserve one-time download | `POST /v1/public/shares/{token}/download-session` | Link capability + `X-Download-Session` |
 | Download metadata/content | `HEAD /s/{token}/download`, `GET /s/{token}/download` | Link capability |
 | Inline preview | `GET /s/{token}/preview` | Link capability |
 | Create anonymous sharing identity | `POST /v1/public/profiles` | None |
@@ -20,6 +21,7 @@ The base origin is configured at build time. Users cannot change it in the app. 
 | Read profile | `GET /v1/public/profile` | Cloud session or unbound legacy capability |
 | List cloud and usage stats | `GET /v1/public/cloud` | Signed-in cloud session bearer token |
 | Save completed upload | `POST /v1/public/cloud/files` | Signed-in cloud session + upload capability |
+| Private Cloud preview/download | `GET/HEAD /v1/public/cloud/files/{id}/preview`, `/download` | Signed-in cloud session bearer token |
 | Rename/move/remove cloud entry | `PATCH/DELETE /v1/public/cloud/files/{id}` | Signed-in cloud session bearer token |
 | Create folder | `POST /v1/public/cloud/folders` | Signed-in cloud session bearer token |
 | Publish batch collection | `POST /v1/public/collections` | Cloud session or anonymous identity + upload capabilities |
@@ -33,11 +35,15 @@ The app upgrades a fixed-origin connection with protocols `quanta-upload-v1` and
 
 The legacy part API sends `application/octet-stream`, an exact content length, and `X-Part-SHA256`. Receipts and resumed pages are checked before advancing durable checkpoints. Initialization is not automatically retried because a lost response has an unknown capability. Replay-safe operations retain the transfer recovery policy and respect server cooldowns.
 
-Completion can return `202` with `state: "finalizing"` and `retry_after`. The app polls the same endpoint. `retry=1` is used only to restart a previously failed verification, then removed from subsequent polls. Completion is idempotent. Publication is checked against the original size and the SHA-256 exposed in the download’s strong ETag.
+Completion can return `202` with `state: "finalizing"` and `retry_after`. The app polls the same endpoint. `retry=1` is used only to restart a previously failed verification, then removed from subsequent polls. Completion is idempotent. Publication is checked against the original size and authenticated completion `file.sha256`. Older servers fall back to the SHA-256 in the download's strong ETag. Authenticated completion verification remains available after the outward link expires or is consumed.
 
 Upload integrity is recorded while bytes arrive. Quanta Cloud stores files up to 2 GB as one native object and splits larger files at the storage boundary. Internal packets and recovery checkpoints do not create separate final storage objects. Existing downloads keep their original compatible range format.
 
 Initialization may include the private `profile_token` and an `anonymous` flag. Display names come from the verified Google account profile. A collection contains up to 100 completed upload capabilities and a UUID `request_id` for idempotent publication. New shared links always use eight case-sensitive alphanumeric characters; legacy 43- and 22-character capabilities remain accepted. Preview and download URLs are validated against the configured HTTPS origin.
+
+Initialization also accepts `expires_in` (60–31,536,000 seconds; omitted for no expiry) and `one_time` (boolean). Expiry starts at publication. Share metadata includes `expires_at` (epoch milliseconds or null) and `one_time`. A batch applies the selected limits separately to each member. Public previews are disabled for one-time links, and metadata/HEAD requests do not consume a download.
+
+Before a one-time download, Android generates a random 32-byte base64url session token and saves it in the encrypted transfer record. It posts that token in `X-Download-Session` to reserve the link, then sends the same header on every HEAD/range request. Reservation is idempotent for that token, including after a lost response. The returned `expires_at` limits resume to 24 hours or the share's earlier expiry. A different recipient cannot acquire the used link. Private Cloud reads instead use the owner's authenticated endpoints and do not consume public links.
 
 Cloud metadata, folders, display names, file associations, usage statistics, collection membership, and short aliases are retained on Quanta Cloud servers. `POST /v1/public/auth/firebase` sends `{id_token, legacy_token?}` and returns `{token, expires_at, profile}` with expiry in milliseconds. Firebase restores login state; the encrypted vault retains the expiring cloud session and offline transfer history. The app refreshes the session near expiry. A valid legacy capability can migrate its library during verified Google sign-in; account changes retain explicit upload ownership. Cloud listing supports `sort=latest|oldest|biggest|smallest`, including pagination. Removing a cloud entry removes its library association; it does not revoke existing share links.
 

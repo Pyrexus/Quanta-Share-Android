@@ -42,6 +42,39 @@ class QuantaApiTest {
     @After fun tearDown() { server.shutdown() }
     private fun reply(data: String, status: Int = 200) { server.enqueue(MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody("{\"data\":$data}")) }
     private fun head(size: Long) = MockResponse().setHeader("Content-Length", size).setHeader("ETag", etag).setHeader("Accept-Ranges", "bytes")
+    @Test fun persistsLinkControlsInInitializationWithoutChangingStreamingTransport() = runBlocking {
+        reply("{\"id\":\"$id\",\"upload_token\":\"$token\",\"part_size\":8388608,\"total_parts\":1,\"upload_transport\":\"websocket\"}", 201)
+        assertEquals("websocket", api.initialize("limited.bin", 4, "application/octet-stream", expiresIn = 3600, oneTime = true).upload_transport)
+        val body = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("3600", body["expires_in"]?.jsonPrimitive?.content)
+        assertEquals("true", body["one_time"]?.jsonPrimitive?.content)
+        assertTrue(runCatching { api.initialize("bad.bin", 1, "text/plain", expiresIn = 1) }.exceptionOrNull() is IllegalArgumentException)
+    }
+    @Test fun reservesAnIdempotentOneTimeSessionAndUsesItOnEveryRange() = runBlocking {
+        val session = "d".repeat(43)
+        reply("{\"session_token\":\"$session\",\"download_url\":\"${api.urls.downloadUrl(token)}\",\"expires_at\":${System.currentTimeMillis() + 600000}}")
+        assertEquals(session, api.downloadSession(token, session).session_token)
+        val claim = server.takeRequest()
+        assertEquals("POST", claim.method); assertEquals(session, claim.getHeader("X-Download-Session"))
+        server.enqueue(head(4))
+        val metadata = api.head(token, session)
+        assertEquals(session, server.takeRequest().getHeader("X-Download-Session"))
+        server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", etag).setHeader("Content-Range", "bytes 0-3/4").setBody("data"))
+        assertEquals("data", api.range(token, metadata, 0, 3, session).toString(Charsets.UTF_8))
+        assertEquals(session, server.takeRequest().getHeader("X-Download-Session"))
+    }
+    @Test fun privateCloudReadsUseOwnerSessionAndNeverClaimThePublicLink() = runBlocking {
+        val owner = CloudAccess(id, "p".repeat(43))
+        server.enqueue(head(4))
+        val metadata = api.head(token, cloud = owner)
+        val request = server.takeRequest()
+        assertEquals("/v1/public/cloud/files/$id/download", request.path)
+        assertEquals("Bearer ${owner.profileToken}", request.getHeader("Authorization"))
+        assertNull(request.getHeader("X-Download-Session"))
+        server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", etag).setHeader("Content-Range", "bytes 0-3/4").setBody("data"))
+        assertEquals("data", api.range(token, metadata, 0, 3, cloud = owner).toString(Charsets.UTF_8))
+        assertEquals(request.path, server.takeRequest().path)
+    }
     @Test fun loadsConfigAndNeverSendsPrivateCredentials() = runBlocking {
         reply("{\"enabled\":true,\"part_size\":8388608,\"public_origin\":\"${api.urls.origin}\"}")
         assertTrue(api.config().enabled)

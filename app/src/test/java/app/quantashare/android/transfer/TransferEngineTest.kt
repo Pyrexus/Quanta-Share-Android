@@ -63,6 +63,10 @@ class TransferEngineTest {
     private var wrongCheckpointHash = false
     private var transientPartFailures = 0
     private var slowReceipt = false
+    private var oneTimeDownload = false
+    private var sessionCalls = 0
+    private var claimedSession: String? = null
+    private var completionDigest = false
     @Volatile private var streamEnabled = false
     @Volatile private var stallStream = false
     private val sourceReadBytes = AtomicLong()
@@ -94,6 +98,15 @@ class TransferEngineTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty().substringBefore('?')
                 return when {
+                    path == "/v1/public/shares/$token/download-session" -> {
+                        val proposed = request.getHeader("X-Download-Session")
+                        if (proposed == null || proposed.length != 43 || repository.state.value.records.none { it.downloadSession == proposed }) return MockResponse().setResponseCode(400)
+                        if (claimedSession != null && proposed != claimedSession) return MockResponse().setResponseCode(410)
+                        claimedSession = proposed
+                        sessionCalls++
+                        if (sessionCalls == 1) MockResponse().setResponseCode(503)
+                        else json("{\"session_token\":\"$proposed\",\"download_url\":\"${api.urls.downloadUrl(token)}\",\"expires_at\":${System.currentTimeMillis() + 600_000}}")
+                    }
                     path == "/v1/public/uploads" && request.method == "POST" -> {
                         initializationReadBytes = sourceReadBytes.get()
                         declaredSize = sourceBytes.size.toLong()
@@ -113,7 +126,10 @@ class TransferEngineTest {
                     path.endsWith("/complete") -> {
                         completedCalls++
                         if (pendingCompletion && completedCalls == 1) json("{\"state\":\"finalizing\",\"retry_after\":1}", 202)
-                        else json("{\"file\":{\"id\":\"$uploadId\",\"name\":\"fixture.bin\",\"size\":$declaredSize,\"mime\":\"application/octet-stream\"},\"share\":{\"token\":\"$token\",\"url\":\"${api.urls.shareUrl(token)}\",\"download_url\":\"${api.urls.downloadUrl(token)}\"}}")
+                        else {
+                            val sha = if (badHash) "0".repeat(64) else MessageDigest.getInstance("SHA-256").digest(sourceBytes).hex()
+                            json("{\"file\":{\"id\":\"$uploadId\",\"name\":\"fixture.bin\",\"size\":$declaredSize,\"mime\":\"application/octet-stream\"${if (completionDigest) ",\"sha256\":\"$sha\"" else ""}},\"share\":{\"token\":\"$token\",\"url\":\"${api.urls.shareUrl(token)}\",\"download_url\":\"${api.urls.downloadUrl(token)}\"}}")
+                        }
                     }
                     path == "/v1/public/uploads/$uploadId" -> {
                         val state = if (writingChecks > 0) "writing" else "ready"
@@ -125,6 +141,8 @@ class TransferEngineTest {
                         json("{\"id\":\"$uploadId\",\"state\":\"uploading\",\"parts\":[$checkpoint],\"part_size\":$partSize,\"total_parts\":${(declaredSize + partSize - 1) / partSize},\"expires_at\":${System.currentTimeMillis() + 600_000}${if (streamEnabled) ",\"upload_transport\":\"websocket\"" else ""}}")
                     }
                     path == "/s/$token/download" -> {
+                        if (completionDigest) return MockResponse().setResponseCode(410)
+                        if (oneTimeDownload && request.getHeader("X-Download-Session") != claimedSession) return MockResponse().setResponseCode(410)
                         val remote = if (parts.isEmpty()) sourceBytes else parts.keys.sorted().fold(ByteArray(0)) { acc, key -> acc + parts.getValue(key) }
                         val sha = if (badHash) "0".repeat(64) else MessageDigest.getInstance("SHA-256").digest(remote).hex()
                         val etag = "\"$sha-1\""
@@ -140,6 +158,19 @@ class TransferEngineTest {
                 }
             }
         }
+    }
+    @Test fun oneTimeDownloadPersistsClaimBeforeRequestAndRetriesLostResponseWithoutSpendingAnotherUse() = runBlocking {
+        sourceBytes = ByteArray(4 * 1024 * 1024 + 31) { (it % 251).toByte() }
+        oneTimeDownload = true
+        val id = UUID.randomUUID().toString()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.DOWNLOAD, name = "once.bin", size = sourceBytes.size.toLong(),
+            shareToken = token, destinationUri = "content://test/download", oneTimeShare = true)))
+        engine.run(id, 0) {}
+        assertEquals(TransferStatus.COMPLETE, repository.record(id)?.status)
+        assertEquals(2, sessionCalls)
+        assertNotNull(claimedSession)
+        assertNull(repository.record(id)?.downloadSession)
+        assertArrayEquals(sourceBytes, saved.toByteArray())
     }
     private fun streamResponse(): MockResponse = MockResponse().setHeader("Sec-WebSocket-Protocol", "quanta-upload-v1")
         .withWebSocketUpgrade(object : WebSocketListener() {
@@ -229,6 +260,24 @@ class TransferEngineTest {
         assertEquals(0, completedCalls); assertNull(repository.record(id)?.shareUrl)
     }
     private fun json(data: String, code: Int = 200) = MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody("{\"data\":$data}")
+    @Test fun authenticatedCompletionDigestAllowsRecoveryAfterShareExpiry() = runBlocking {
+        completionDigest = true
+        sourceBytes = ByteArray(4096) { (it % 251).toByte() }
+        val id = UUID.randomUUID().toString()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "expired.bin", sourceUri = "content://fixture/source", size = sourceBytes.size.toLong())))
+        engine.run(id, 0)
+        assertEquals(TransferStatus.COMPLETE, repository.record(id)?.status)
+    }
+    @Test fun authenticatedCompletionStillRejectsADifferentStoredDigest() = runBlocking {
+        completionDigest = true; badHash = true
+        sourceBytes = ByteArray(4096) { (it % 251).toByte() }
+        val id = UUID.randomUUID().toString()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "mismatch.bin", sourceUri = "content://fixture/source", size = sourceBytes.size.toLong())))
+        engine.run(id, 0)
+        assertEquals(TransferStatus.FAILED, repository.record(id)?.status)
+        assertEquals("HASH_MISMATCH", repository.record(id)?.errorCode)
+        assertNull(repository.record(id)?.shareUrl)
+    }
     @After fun tearDown() { scope.cancel(); server.shutdown() }
     @Test fun uploadsAnImmutableEncryptedSnapshotAndPollsThenVerifiesBeforeSharing() = runBlocking {
         sourceBytes = ByteArray(2 * 1024 * 1024 + 31) { (it % 251).toByte() }; pendingCompletion = true

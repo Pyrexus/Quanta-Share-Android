@@ -23,6 +23,8 @@ Native file sharing and your personal Quanta Cloud. Pick files, share one link, 
 - **Resumable transfers** — real progress, upload/download speed, time remaining, pause, resume, retry, and cancellation recovery.
 - **Continuous uploads** — one persistent connection overlaps sending and storage, with immediate sending for files whose size is known.
 - **Verified downloads** — SHA-256 checks before files are saved to your chosen folder.
+- **Link controls** — optional expiry and one-time downloads, with resumable sessions and continued access to your own Cloud files.
+- **In-app updates** — GitHub release notifications, Android Download Manager, and verified installation that preserves app data.
 - **Quanta Cloud** — sign in with Google to restore your library across devices, with folders, search, media filters, usage statistics, rename, move, and downloads.
 - **Native previews** — images with pinch and pan, animated GIFs, video, audio, multipage PDFs, text, and information for other files.
 - **Personal sharing** — use your Google name and photo, or share files anonymously; account settings live in Profile.
@@ -71,6 +73,6 @@ For help, use **Profile → Support & report misuse** or [GitHub Issues](https:/
 
 <div align="center">
 
-Made by **Pyrexus** · Open source under the **[MIT License](LICENSE)**
+A project from **Quanta Labs** · Open source under the **[MIT License](LICENSE)**
 
 </div>

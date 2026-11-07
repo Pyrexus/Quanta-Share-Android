@@ -39,6 +39,7 @@ import app.quantashare.android.ui.CloudScreen
 import app.quantashare.android.ui.DuplicateUploadPrompt
 import app.quantashare.android.ui.QuantaApp
 import app.quantashare.android.ui.SettingsScreen
+import app.quantashare.android.ui.IncomingFilesSheet
 import app.quantashare.android.ui.TransientState
 import app.quantashare.android.ui.theme.QuantaTheme
 import app.quantashare.android.util.UploadNameConflict
@@ -63,6 +64,46 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CloudControlsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun uploadOptionsKeepExpiryAndOneTimeSelectionBeforeConfirmation() {
+        var preferences by mutableStateOf(Preferences(saveToCloud = false))
+        val confirmed = AtomicReference<Preferences?>(null)
+        compose.setContent {
+            QuantaTheme(Preferences(theme = AppTheme.LIGHT)) {
+                IncomingFilesSheet(listOf(SelectedFile("content://fixture/notes", "notes.txt", 4096, "text/plain")),
+                    confirm = { confirmed.set(preferences) }, dismiss = {}, preferences = preferences,
+                    actions = AppActions(preferences = { preferences = it(preferences) }))
+            }
+        }
+        compose.onNodeWithText("1 day").performScrollTo().performClick()
+        compose.onNodeWithTag("incoming.oneTime").performScrollTo().performClick()
+        screenshot("share-controls-light")
+        compose.onNodeWithTag("incoming.confirm").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(86400L, confirmed.get()?.shareExpiresIn); assertEquals(true, confirmed.get()?.oneTimeShare) }
+    }
+
+    @Test fun updatePanelSeparatesDownloadFromVerifiedInstallation() {
+        val downloads = AtomicInteger(); val installs = AtomicInteger()
+        val release = app.quantashare.android.update.AppRelease("1.5.0", "https://github.com/Pyrexus/Quanta-Share-Android/releases/download/v1.5.0/Quanta-Share.apk", 123456)
+        var update by mutableStateOf(app.quantashare.android.update.UpdateState(release = release))
+        compose.setContent {
+            QuantaTheme(Preferences(theme = AppTheme.LIGHT)) {
+                Surface(Modifier.fillMaxSize().padding(20.dp)) {
+                    SettingsScreen(Preferences(), AppActions(downloadUpdate = { downloads.incrementAndGet() }, installUpdate = { installs.incrementAndGet() }),
+                        canLock = true, canClear = true, info = {}, reset = {}, update = update)
+                }
+            }
+        }
+        compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("updates.download"))
+        compose.onNodeWithTag("updates.install").assertDoesNotExist()
+        compose.onNodeWithTag("updates.download").performClick()
+        compose.runOnIdle { assertEquals(1, downloads.get()); update = update.copy(ready = true, message = "Ready to install. Your files and settings will be kept.") }
+        compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("updates.install"))
+        compose.onNodeWithTag("updates.download").assertDoesNotExist()
+        screenshot("app-update-light")
+        compose.onNodeWithTag("updates.install").performClick()
+        compose.runOnIdle { assertEquals(1, installs.get()) }
+    }
 
     @Test fun signedInProfileCanSaveAnEditedNameAndReachBottomSignOut() {
         val saved = AtomicReference<String?>(null)

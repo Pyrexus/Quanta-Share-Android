@@ -52,13 +52,15 @@ import okio.BufferedSink
     val finalization_error: String? = null,
     val upload_transport: String? = null,
 )
-@Serializable data class RemoteFile(val id: String, val name: String, val size: Long, val mime: String)
-@Serializable data class RemoteShare(val token: String, val url: String, val download_url: String, val short_url: String? = null, val preview_url: String? = null)
+@Serializable data class RemoteFile(val id: String, val name: String, val size: Long, val mime: String, val sha256: String? = null)
+@Serializable data class RemoteShare(val token: String, val url: String, val download_url: String, val short_url: String? = null, val preview_url: String? = null, val expires_at: Long? = null, val one_time: Boolean = false)
 @Serializable data class PublishedFile(val file: RemoteFile, val share: RemoteShare)
-@Serializable data class SharedFile(val name: String, val size: Long, val mime: String, val created_at: Long, val download_url: String, val sender_name: String? = null, val preview_url: String? = null)
+@Serializable data class SharedFile(val name: String, val size: Long, val mime: String, val created_at: Long, val download_url: String, val sender_name: String? = null, val preview_url: String? = null, val expires_at: Long? = null, val one_time: Boolean = false, val cloud_file_id: String? = null)
+@Serializable data class DownloadSession(val session_token: String, val download_url: String, val expires_at: Long)
+data class CloudAccess(val fileId: String, val profileToken: String)
 @Serializable data class RemoteProfile(val id: String, val name: String, val created_at: Long, val photo_url: String? = null, val firebase_uid: String? = null)
 @Serializable data class CreatedProfile(val token: String, val profile: RemoteProfile, val expires_at: Long = 0)
-@Serializable data class CloudFile(val id: String, val name: String, val size: Long, val mime: String, val category: String, val folder_id: String? = null, val created_at: Long, val share: RemoteShare)
+@Serializable data class CloudFile(val id: String, val name: String, val size: Long, val mime: String, val category: String, val folder_id: String? = null, val created_at: Long, val share: RemoteShare, val download_url: String? = null, val preview_url: String? = null)
 @Serializable data class CloudFolder(val id: String, val name: String, val parent_id: String? = null, val created_at: Long)
 @Serializable data class CategoryStats(val category: String, val files: Long, val bytes: Long)
 @Serializable data class CloudStats(val total_files: Long = 0, val total_bytes: Long = 0, val categories: List<CategoryStats> = emptyList())
@@ -80,6 +82,8 @@ class ApiException(val code: String, val status: Int, val retryAfterSeconds: Lon
 class ProtocolException(message: String = "The server response could not be verified. Try again.") : IOException(message)
 
 fun friendlyError(code: String, status: Int = 0): String = when {
+    code == "SHARE_EXHAUSTED" -> "This one-time link has already been used or its download session ended. Ask the sender for a new link."
+    code == "SHARE_EXPIRED" -> "This share link has expired. Ask the sender for a new link."
     code == "CONTENT_BLOCKED" || status == 451 -> "This file is unavailable under our content policy."
     code in setOf("UPLOAD_EXPIRED", "UPLOAD_CANCELLED") -> "This unfinished upload has expired. Resume to start a new transfer."
     code in setOf("PART_BUSY", "FINALIZATION_BUSY", "ACCOUNT_COOLDOWN") -> "The transfer is still being processed. Wait a moment, then resume."
@@ -179,11 +183,12 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
             if (config.part_size !in 1..50L * 1024 * 1024) throw ProtocolException()
         }
     }
-    @Serializable private data class NewUpload(val name: String, val size: Long, val mime: String, val profile_token: String? = null, val anonymous: Boolean = true)
+    @Serializable private data class NewUpload(val name: String, val size: Long, val mime: String, val profile_token: String? = null, val anonymous: Boolean = true, val expires_in: Long? = null, val one_time: Boolean = false)
     /** Initialization is not automatically retried: a lost response has an unknown capability. */
-    suspend fun initialize(name: String, size: Long, mime: String, profileToken: String? = null, anonymous: Boolean = true): UploadSession {
+    suspend fun initialize(name: String, size: Long, mime: String, profileToken: String? = null, anonymous: Boolean = true, expiresIn: Long? = null, oneTime: Boolean = false): UploadSession {
         require(size in 0..MAX_SAFE_BYTES)
-        val body = json.encodeToString(NewUpload(FileRules.name(name), size, FileRules.mime(mime), profileToken?.let(urls::profileToken), anonymous)).toRequestBody(mediaJson)
+        require(expiresIn == null || expiresIn in 60..31_536_000)
+        val body = json.encodeToString(NewUpload(FileRules.name(name), size, FileRules.mime(mime), profileToken?.let(urls::profileToken), anonymous, expiresIn, oneTime)).toRequestBody(mediaJson)
         return execute(request("v1", "public", "uploads").post(body).build()) {
             decode<UploadSession>(it).also { value ->
                 try { urls.uploadId(value.id); urls.token(value.upload_token) } catch (_: IllegalArgumentException) { throw ProtocolException() }
@@ -263,6 +268,7 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
             } else {
                 val value = decode<PublishedFile>(response)
                 validateShare(value.share)
+                if (value.file.sha256?.let { !Regex("[a-f0-9]{64}").matches(it) } == true) throw ProtocolException()
                 if (value.file.size !in 0..MAX_SAFE_BYTES || urls.parseShare(value.share.url) != value.share.token ||
                     value.share.download_url != urls.downloadUrl(value.share.token).toString()) throw ProtocolException()
                 Completion.Published(value)
@@ -323,7 +329,25 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
             if (file.size !in 0..MAX_SAFE_BYTES || file.download_url != urls.downloadUrl(token).toString()) throw ProtocolException()
         }
     }
-    suspend fun previewBytes(token: String, maximum: Int = 32 * 1024 * 1024): ByteArray = execute(Request.Builder().url(urls.previewUrl(token)).header("Accept-Encoding", "identity").build()) { response ->
+    fun cloudPreviewUrl(fileId: String): String = urls.endpoint("v1", "public", "cloud", "files", urls.uploadId(fileId), "preview").toString()
+    private fun downloadRequest(token: String, sessionToken: String? = null, cloud: CloudAccess? = null, preview: Boolean = false): Request.Builder {
+        val suffix = if (preview) "preview" else "download"
+        val builder = Request.Builder().header("Accept-Encoding", "identity")
+        if (cloud != null) builder.url(urls.endpoint("v1", "public", "cloud", "files", urls.uploadId(cloud.fileId), suffix)).header("Authorization", "Bearer ${urls.profileToken(cloud.profileToken)}")
+        else {
+            builder.url(if (preview) urls.previewUrl(token) else urls.downloadUrl(token))
+            sessionToken?.let { builder.header("X-Download-Session", urls.profileToken(it)) }
+        }
+        return builder
+    }
+    suspend fun downloadSession(token: String, proposedSession: String): DownloadSession = execute(request("v1", "public", "shares", urls.token(token), "download-session")
+        .header("X-Download-Session", urls.profileToken(proposedSession)).post("{}".toRequestBody(mediaJson)).build()) {
+        decode<DownloadSession>(it).also { session ->
+            if (session.session_token != proposedSession || session.download_url != urls.downloadUrl(token).toString() || session.expires_at <= System.currentTimeMillis()) throw ProtocolException()
+            try { urls.profileToken(session.session_token) } catch (_: IllegalArgumentException) { throw ProtocolException() }
+        }
+    }
+    suspend fun previewBytes(token: String, maximum: Int = 32 * 1024 * 1024, cloud: CloudAccess? = null): ByteArray = execute(downloadRequest(token, cloud = cloud, preview = true).build()) { response ->
         val body = response.body ?: throw ProtocolException()
         if (body.contentLength() > maximum) throw ProtocolException("Download this file to open the full preview.")
         val output = ByteArrayOutputStream()
@@ -340,7 +364,7 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
             output.toByteArray()
         } finally { buffer.fill(0) }
     }
-    suspend fun previewFile(token: String, destination: java.io.File, maximum: Long = 512L * 1024 * 1024) = execute(Request.Builder().url(urls.previewUrl(token)).header("Accept-Encoding", "identity").build()) { response ->
+    suspend fun previewFile(token: String, destination: java.io.File, maximum: Long = 512L * 1024 * 1024, cloud: CloudAccess? = null) = execute(downloadRequest(token, cloud = cloud, preview = true).build()) { response ->
         val body = response.body ?: throw ProtocolException()
         if (body.contentLength() > maximum) throw ProtocolException("Download this PDF to view it.")
         val buffer = ByteArray(64 * 1024)
@@ -356,17 +380,16 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
             } }
         } finally { buffer.fill(0) }
     }
-    suspend fun head(token: String): DownloadMetadata = execute(Request.Builder().url(urls.downloadUrl(token))
-        .header("Accept-Encoding", "identity").head().build()) {
+    suspend fun head(token: String, sessionToken: String? = null, cloud: CloudAccess? = null): DownloadMetadata = execute(downloadRequest(token, sessionToken, cloud).head().build()) {
         val size = it.header("Content-Length")?.toLongOrNull()
         val etag = it.header("ETag")
         val match = etag?.let { value -> Regex("\"([a-f0-9]{64})-[0-9]+\"").matchEntire(value) }
         if (size == null || size !in 0..MAX_SAFE_BYTES || match == null || it.header("Accept-Ranges") != "bytes") throw ProtocolException()
         DownloadMetadata(size, etag, match.groupValues[1])
     }
-    suspend fun range(token: String, metadata: DownloadMetadata, start: Long, end: Long, progress: (Long) -> Unit = {}): ByteArray {
+    suspend fun range(token: String, metadata: DownloadMetadata, start: Long, end: Long, sessionToken: String? = null, cloud: CloudAccess? = null, progress: (Long) -> Unit = {}): ByteArray {
         require(start >= 0 && end >= start && end < metadata.size && end - start < 8L * 1024 * 1024)
-        val request = Request.Builder().url(urls.downloadUrl(token)).header("Range", "bytes=$start-$end")
+        val request = downloadRequest(token, sessionToken, cloud).header("Range", "bytes=$start-$end")
             .header("If-Range", metadata.etag).header("Accept-Encoding", "identity").build()
         return execute(request) { response ->
             val length = end - start + 1

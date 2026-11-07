@@ -131,7 +131,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
                                 Tab.HOME -> HomeScreen(state.records, ui.service, actions.chooseFiles, { actions.openReceive("") }, { tabName = Tab.TRANSFERS.name }, { tabName = Tab.LIBRARY.name }, details, actions.refreshService)
                                 Tab.TRANSFERS -> TransfersScreen(state.records, actions.pause, actions.resume, cancel, details, actions.saveElsewhere, remove, actions.chooseFiles)
                                 Tab.LIBRARY -> CloudScreen(state, ui, actions, details)
-                                Tab.SETTINGS -> SettingsScreen(state.preferences, actions, canLock, canClear, { info = it }, { confirm = "reset" }, state.cloudIdentity, ui.authLoading, ui.authError)
+                                Tab.SETTINGS -> SettingsScreen(state.preferences, actions, canLock, canClear, { info = it }, { confirm = "reset" }, state.cloudIdentity, ui.authLoading, ui.authError, ui.update)
                             }
                         }
                     }

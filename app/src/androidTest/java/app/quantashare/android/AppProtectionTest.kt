@@ -23,6 +23,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import androidx.core.content.FileProvider
+import java.io.File
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -74,6 +76,19 @@ class AppProtectionTest {
         compose.runOnUiThread { compose.activity.intent = launchIntent }
         compose.onNodeWithTag("home.choose").assertIsDisplayed()
         assertEquals(0, graph.repository.state.value.records.size)
+    }
+    @Test fun updaterOnlyGrantsAccessToItsPrivateApkDirectory() {
+        val context = compose.activity.applicationContext
+        val directory = File(context.filesDir, "updates").apply { mkdirs() }
+        val file = File(directory, "provider-fixture.apk")
+        try {
+            file.writeText("Synthetic provider boundary fixture")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
+            assertEquals("content", uri.scheme)
+            assertEquals("${context.packageName}.updates", uri.authority)
+            assertTrue(runCatching { FileProvider.getUriForFile(context, "${context.packageName}.updates", File(context.noBackupFilesDir, "vault/history.vault")) }.exceptionOrNull() is IllegalArgumentException)
+            assertTrue(runCatching { FileProvider.getUriForFile(context, "${context.packageName}.updates", File(context.getExternalFilesDir(null), "unverified.apk")) }.exceptionOrNull() is IllegalArgumentException)
+        } finally { file.delete() }
     }
     @Test fun interruptedCancellationRetainsItsCapabilityAndDoesNotStayStuck() = runBlocking {
         val graph = (compose.activity.application as QuantaApplication).graph

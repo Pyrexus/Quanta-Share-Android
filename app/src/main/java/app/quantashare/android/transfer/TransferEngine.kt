@@ -288,10 +288,13 @@ class TransferEngine(
                 }
                 is Completion.Published -> {
                     if (result.value.file.size != item.size) throw ProtocolException("The uploaded file size could not be verified. Resume to check again.")
-                    val metadata = recover(id, epoch, notify) { api.head(result.value.share.token) }
-                    if (metadata.size != item.size || metadata.sha256 != item.sha256) throw TransferFailure("HASH_MISMATCH", "File verification failed. The share link was not added to your library.")
+                    // Completion is authenticated with the upload capability. Its stored
+                    // digest remains usable even after an outward link expires or is claimed.
+                    val metadata = if (result.value.file.sha256 == null) recover(id, epoch, notify) { api.head(result.value.share.token) } else null
+                    if (metadata?.size?.let { it != item.size } == true || (result.value.file.sha256 ?: metadata?.sha256) != item.sha256)
+                        throw TransferFailure("HASH_MISMATCH", "File verification failed. The share link was not added to your library.")
                     change(id, epoch, notify) { it.copy(status = TransferStatus.COMPLETE, shareToken = result.value.share.token, shareUrl = result.value.share.url,
-                        shortUrl = result.value.share.short_url, fileId = result.value.file.id, cacheReady = false, cachedBytes = 0, etag = metadata.etag, error = null, errorCode = null,
+                        shortUrl = result.value.share.short_url, fileId = result.value.file.id, shareExpiresAt = result.value.share.expires_at, oneTimeShare = result.value.share.one_time, cacheReady = false, cachedBytes = 0, etag = metadata?.etag, error = null, errorCode = null,
                         uploadId = if ((!it.saveToCloud || it.cloudProfileId == null) && it.batchId == null) null else it.uploadId,
                         uploadToken = if ((!it.saveToCloud || it.cloudProfileId == null) && it.batchId == null) null else it.uploadToken) }
                     runCatching { cache.delete(id) }
@@ -306,7 +309,7 @@ class TransferEngine(
         val identity = repository.state.value.cloudIdentity?.takeIf { it.id == item.cloudProfileId }
         if (item.saveToCloud && item.cloudProfileId != null && (identity == null || identity.firebaseUid == null || identity.expiresAt <= System.currentTimeMillis()))
             throw TransferFailure("LOGIN_REQUIRED", "Sign in to the account that started this upload, then resume to save it to Cloud.")
-        val session = api.initialize(item.name, item.size, item.mime, identity?.token, item.senderName == null)
+        val session = api.initialize(item.name, item.size, item.mime, identity?.token, item.senderName == null, item.shareExpiresIn, item.oneTimeShare)
         return change(id, epoch, notify) { it.copy(uploadId = session.id, uploadToken = session.upload_token, uploadTransport = session.upload_transport, partSize = session.part_size, nextPart = 0) }
     }
     private suspend fun <T> recover(id: String, epoch: Long, notify: (TransferRecord) -> Unit, block: suspend (Boolean) -> T): T = recoverTransfer(
@@ -334,7 +337,24 @@ class TransferEngine(
         var item = change(id, epoch, notify) { it.copy(status = TransferStatus.DOWNLOADING, progressBytes = it.cachedBytes, error = null, errorCode = null) }
         val token = item.shareToken ?: throw TransferFailure("LINK_INVALID", "Paste a valid Quanta Share link.")
         if (!item.cacheReady) {
-            val metadata = replaySafe { api.head(token) }
+            suspend fun cloudAccess(): app.quantashare.android.network.CloudAccess? {
+                val fileId = item.privateCloudFileId ?: return null
+                refreshCloudIdentity?.invoke()
+                val identity = repository.state.value.cloudIdentity?.takeIf { it.id == item.cloudProfileId && it.firebaseUid != null }
+                    ?: throw TransferFailure("LOGIN_REQUIRED", "Sign in to the account that owns this Cloud file, then resume.")
+                return app.quantashare.android.network.CloudAccess(fileId, identity.token)
+            }
+            if (item.oneTimeShare && item.privateCloudFileId == null && item.downloadSessionExpiresAt == null) {
+                if (item.downloadSession == null) {
+                    val secret = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+                    val proposed = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(secret)
+                    secret.fill(0)
+                    item = change(id, epoch, notify) { it.copy(downloadSession = proposed) }
+                }
+                val session = replaySafe { api.downloadSession(token, checkNotNull(item.downloadSession)) }
+                item = change(id, epoch, notify) { it.copy(downloadSession = session.session_token, downloadSessionExpiresAt = session.expires_at) }
+            }
+            val metadata = replaySafe { api.head(token, item.downloadSession, cloudAccess()) }
             if (item.size >= 0 && metadata.size != item.size || item.etag != null && metadata.etag != item.etag) throw TransferFailure("FILE_CHANGED", "The file changed. Remove this download and start it again.")
             item = change(id, epoch, notify) { it.copy(size = metadata.size, etag = metadata.etag, sha256 = metadata.sha256) }
             if (metadata.size - item.cachedBytes > cache.usableSpace() - 3L * ENCRYPTED_RECORD_BYTES) throw TransferFailure("STORAGE_FULL", "Not enough space for a verified download. Free device storage, then resume.")
@@ -344,7 +364,7 @@ class TransferEngine(
             if (item.cachedBytes < metadata.size) coroutineScope {
                 fun fetch(start: Long): Deferred<ByteArray> = async {
                     val end = minOf(start + DOWNLOAD_RANGE_BYTES - 1, metadata.size - 1)
-                    replaySafe { row(id, epoch); api.range(token, metadata, start, end) { progress(id, epoch, start + it) } }
+                    replaySafe { row(id, epoch); api.range(token, metadata, start, end, item.downloadSession, cloudAccess()) { progress(id, epoch, start + it) } }
                 }
                 var pending: Deferred<ByteArray>? = fetch(item.cachedBytes)
                 try {
@@ -393,7 +413,7 @@ class TransferEngine(
                 }
             }
         } finally { buffer.fill(0) }
-        change(id, epoch, notify) { it.copy(status = TransferStatus.COMPLETE, progressBytes = it.size, cacheReady = false, cachedBytes = 0, error = null, errorCode = null) }
+        change(id, epoch, notify) { it.copy(status = TransferStatus.COMPLETE, progressBytes = it.size, cacheReady = false, cachedBytes = 0, downloadSession = null, downloadSessionExpiresAt = null, error = null, errorCode = null) }
         runCatching { cache.delete(id) }
     }
     private suspend fun readChunk(input: InputStream, buffer: ByteArray): Int {

@@ -27,6 +27,7 @@ class QuantaApplication : Application(), Configuration.Provider {
         super.onCreate()
         cacheDir.listFiles()?.filter { it.isFile && it.name.startsWith("quanta-preview-") }?.forEach { it.delete() }
         graph.notifications.createChannel()
+        graph.updates.schedule()
     }
 }
 
@@ -41,6 +42,7 @@ class AppGraph(application: Application) {
     val content = AndroidContentAccess(application.contentResolver)
     val engine = TransferEngine(repository, cache, api, content, refreshCloudIdentity = { accounts.ensureCloudIdentity(repository, api) })
     val notifications = TransferNotifications(application, repository)
+    val updates = app.quantashare.android.update.AppUpdates(application)
     val transfers = TransferCoordinator(application, repository, cache, engine, api, content, notifications, scope, refreshCloudIdentity = { accounts.ensureCloudIdentity(repository, api) })
     fun sealSavedState(value: String): String = Base64.getEncoder().encodeToString(vault.encrypt(value.toByteArray(Charsets.UTF_8), "quanta:pending-picker:v1"))
     fun openSavedState(value: String): String {

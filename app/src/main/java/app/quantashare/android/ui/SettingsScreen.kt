@@ -45,7 +45,7 @@ import app.quantashare.android.data.AppTheme
 import app.quantashare.android.data.Preferences
 import app.quantashare.android.data.CloudIdentity
 
-@Composable fun SettingsScreen(preferences: Preferences, actions: AppActions, canLock: Boolean, canClear: Boolean, info: (String) -> Unit, reset: () -> Unit, identity: CloudIdentity? = null, authLoading: Boolean = false, authError: String? = null) {
+@Composable fun SettingsScreen(preferences: Preferences, actions: AppActions, canLock: Boolean, canClear: Boolean, info: (String) -> Unit, reset: () -> Unit, identity: CloudIdentity? = null, authLoading: Boolean = false, authError: String? = null, update: app.quantashare.android.update.UpdateState = app.quantashare.android.update.UpdateState()) {
     val colors = MaterialTheme.colorScheme
     val signedIn = identity?.firebaseUid != null
     var editName by rememberSaveable { mutableStateOf(false) }
@@ -105,6 +105,22 @@ import app.quantashare.android.data.CloudIdentity
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                SectionTitle("App updates")
+                SettingsGroup {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(update.release?.let { "Version ${it.version} available" } ?: "Quanta Share ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
+                        Text(update.message ?: "Checks GitHub for stable releases every 12 hours. Android installs updates while keeping your files and settings.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        if (update.release != null && !update.downloading && !update.ready) Button(actions.downloadUpdate, Modifier.fillMaxWidth().testTag("updates.download")) { Text("Download update · ${app.quantashare.android.util.FileRules.size(update.release.bytes)}") }
+                        if (update.ready) Button(actions.installUpdate, Modifier.fillMaxWidth().testTag("updates.install")) { Text("Install update") }
+                        if (update.release?.notes?.isNotBlank() == true) Text(update.release.notes.take(1500), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        TextButton(actions.checkUpdate, enabled = !update.checking, modifier = Modifier.testTag("updates.check")) { Text(if (update.checking) "Checking GitHub…" else "Check for updates") }
+                        TextButton(actions.updateNotifications) { Text("Update notifications") }
+                    }
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 SectionTitle("A little more peace of mind")
                 SettingsGroup {
                     SettingSwitch("App lock", if (canLock) "Unlock with biometrics or your device screen lock." else "Set a device screen lock to enable this.", QuantaIcons.Lock, preferences.appLock, actions.appLock, enabled = canLock || preferences.appLock, tag = "settings.appLock")
@@ -144,7 +160,7 @@ import app.quantashare.android.data.CloudIdentity
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("QUANTA SHARE", style = MaterialTheme.typography.labelSmall, color = colors.primary)
                 Text("Less friction. More connection.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                Text("Version ${BuildConfig.VERSION_NAME} · A project by Pyrexus", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text("Version ${BuildConfig.VERSION_NAME} · A project from Quanta Labs", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
         if (signedIn) item {

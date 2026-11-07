@@ -216,6 +216,21 @@ class MainActivity : FragmentActivity() {
         saveQr = { url -> if (safeToInteract() && model.graph.api.urls.isShareLink(url)) { pendingQrUrl = url; qrPicker.launch("Quanta-Share-QR.png") } },
         signIn = { if (safeToInteract()) model.signIn(this) }, signOut = { if (safeToInteract()) model.signOut(this) }, openSettings = model::openSettings,
         sortCloud = model::sortCloud,
+        checkUpdate = { model.checkUpdate() }, downloadUpdate = { model.downloadUpdate() },
+        updateNotifications = {
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                !getSharedPreferences("quanta.ui", MODE_PRIVATE).getBoolean("notifications_asked", false)) {
+                getSharedPreferences("quanta.ui", MODE_PRIVATE).edit().putBoolean("notifications_asked", true).apply()
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            else openExternal(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        },
+        installUpdate = {
+            if (safeToInteract()) lifecycleScope.launch {
+                try { openExternal(model.graph.updates.installerIntent()) }
+                catch (_: Exception) { model.notice("This update couldn't be opened. Download it again from Profile.") }
+            }
+        },
     )
     private fun safeToInteract(): Boolean = !model.state.value.preferences.appLock || unlocked.value
     private fun requestPicker(kind: String) {
@@ -281,6 +296,7 @@ class MainActivity : FragmentActivity() {
     }
     override fun onResume() {
         super.onResume(); canLock.value = getSystemService(KeyguardManager::class.java).isDeviceSecure
+        model.refreshUpdate()
     }
     override fun onStop() { if (model.state.value.preferences.appLock) unlocked.value = false; super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) {
@@ -293,6 +309,7 @@ class MainActivity : FragmentActivity() {
         try {
             model.graph.repository.awaitLoaded()
             if (incoming.getBooleanExtra("open_transfers", false)) model.openTransfers()
+            if (incoming.getBooleanExtra("open_updates", false)) model.openSettings()
             when (incoming.action) {
                 Intent.ACTION_VIEW -> incoming.data?.toString()?.let(model.graph.api.urls::normalizeIncomingShare)?.let(model::openReceive)
                 Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {

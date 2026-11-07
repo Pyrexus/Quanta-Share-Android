@@ -30,8 +30,9 @@ val LocalMotion = staticCompositionLocalOf { 300 }
 val LocalOled = staticCompositionLocalOf { false }
 private val Sora = FontFamily(Font(R.font.sora), Font(R.font.sora, FontWeight.SemiBold), Font(R.font.sora, FontWeight.Bold))
 private val Inter = FontFamily(Font(R.font.inter), Font(R.font.inter, FontWeight.Medium), Font(R.font.inter, FontWeight.SemiBold))
+private val Hero = FontFamily(Font(R.font.sora_extrabold, FontWeight.ExtraBold))
 private val Type = Typography(
-    displaySmall = TextStyle(fontFamily = Sora, fontWeight = FontWeight.Bold, fontSize = 38.sp, lineHeight = 45.sp, letterSpacing = (-1.6).sp),
+    displaySmall = TextStyle(fontFamily = Hero, fontWeight = FontWeight.ExtraBold, fontSize = 38.sp, lineHeight = 45.sp, letterSpacing = (-1.6).sp),
     headlineLarge = TextStyle(fontFamily = Sora, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 38.sp, letterSpacing = (-1).sp),
     headlineMedium = TextStyle(fontFamily = Sora, fontWeight = FontWeight.Bold, fontSize = 25.sp, lineHeight = 32.sp, letterSpacing = (-0.7).sp),
     headlineSmall = TextStyle(fontFamily = Sora, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 29.sp, letterSpacing = (-0.5).sp),
@@ -47,12 +48,12 @@ private val Type = Typography(
 )
 private val Light = lightColorScheme(
     primary = Color(0xFF3657D5), onPrimary = Color.White, primaryContainer = Color(0xFFE3E9FF), onPrimaryContainer = Color(0xFF203775),
-    secondary = Color(0xFF59637B), onSecondary = Color.White, secondaryContainer = Color(0xFFEBEEF6), onSecondaryContainer = Color(0xFF343D54),
+    secondary = Color(0xFF424E68), onSecondary = Color.White, secondaryContainer = Color(0xFFDDE5F3), onSecondaryContainer = Color(0xFF26344E),
     tertiary = Color(0xFF7955BB), tertiaryContainer = Color(0xFFF0E7FF), onTertiaryContainer = Color(0xFF503278),
-    background = Color(0xFFF7F8FC), onBackground = Color(0xFF182238), surface = Color(0xFFF7F8FC), onSurface = Color(0xFF182238),
-    surfaceVariant = Color(0xFFEBEEF6), onSurfaceVariant = Color(0xFF606A7E), outline = Color(0xFF7F8A9F), outlineVariant = Color(0xFFDDE3EF),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color(0xFFF0F3FA),
-    surfaceContainerHigh = Color(0xFFEAF0FA), surfaceContainerHighest = Color(0xFFE1E8F5), error = Color(0xFFAE302E), errorContainer = Color(0xFFFFEAE8), onErrorContainer = Color(0xFF7C2220),
+    background = Color(0xFFEDF1F8), onBackground = Color(0xFF111C30), surface = Color(0xFFEDF1F8), onSurface = Color(0xFF111C30),
+    surfaceVariant = Color(0xFFDDE5F1), onSurfaceVariant = Color(0xFF45516A), outline = Color(0xFF64718A), outlineVariant = Color(0xFFAEBBD0),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color(0xFFE5ECF7),
+    surfaceContainerHigh = Color(0xFFDBE5F5), surfaceContainerHighest = Color(0xFFCFDDEF), error = Color(0xFFAE302E), errorContainer = Color(0xFFFFEAE8), onErrorContainer = Color(0xFF7C2220),
 )
 private val Oled = darkColorScheme(
     primary = Color(0xFFA9BDFF), onPrimary = Color(0xFF122450), primaryContainer = Color(0xFF202E50), onPrimaryContainer = Color(0xFFDCE5FF),

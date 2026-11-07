@@ -25,6 +25,8 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val saveToCloud: Boolean = true,
     val displayName: String = "",
     val cloudView: String = "grid",
+    val shareExpiresIn: Long? = null,
+    val oneTimeShare: Boolean = false,
 )
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable data class TransferRecord(
@@ -67,6 +69,12 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val cloudSaved: Boolean = false,
     val cloudFolderId: String? = null,
     val cloudProfileId: String? = null,
+    val shareExpiresIn: Long? = null,
+    val shareExpiresAt: Long? = null,
+    val oneTimeShare: Boolean = false,
+    val downloadSession: String? = null,
+    val downloadSessionExpiresAt: Long? = null,
+    val privateCloudFileId: String? = null,
     val bytesPerSecond: Long = 0,
     val sampleAt: Long = 0,
     val sampleBytes: Long = 0,

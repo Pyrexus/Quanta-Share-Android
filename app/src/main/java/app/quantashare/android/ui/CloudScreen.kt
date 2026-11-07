@@ -149,7 +149,7 @@ import java.util.Date
                 Card({ selected = file }, Modifier.fillMaxWidth().testTag("cloud.file.${file.id}"), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow), border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .65f))) {
                     if (view == "grid") Column {
                         Box(Modifier.fillMaxWidth().aspectRatio(1.75f).background(colors.surfaceContainer), contentAlignment = Alignment.Center) {
-                            if (file.category == "images") MediaPreview(file.name, file.mime, file.size, file.share.token, sourceUri = repository.localSource(file.share.token, file.id), thumbnail = true)
+                            if (file.category == "images") MediaPreview(file.name, file.mime, file.size, file.share.token, sourceUri = repository.localSource(file.share.token, file.id), cloudFileId = if (file.download_url != null) file.id else null, thumbnail = true)
                             else FileBadge(file.name, file.mime)
                         }
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -158,7 +158,7 @@ import java.util.Date
                         }
                     } else Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainer), contentAlignment = Alignment.Center) {
-                            if (file.category == "images") MediaPreview(file.name, file.mime, file.size, file.share.token, sourceUri = repository.localSource(file.share.token, file.id), thumbnail = true)
+                            if (file.category == "images") MediaPreview(file.name, file.mime, file.size, file.share.token, sourceUri = repository.localSource(file.share.token, file.id), cloudFileId = if (file.download_url != null) file.id else null, thumbnail = true)
                             else FileBadge(file.name, file.mime, Modifier.size(44.dp))
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -191,10 +191,10 @@ import java.util.Date
             Text(file.name, style = MaterialTheme.typography.headlineSmall)
             Text("${FileRules.size(file.size)} · Quanta Cloud", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (preview) {
-                MediaPreview(file.name, file.mime, file.size, file.share.token, sourceUri = repository.localSource(file.share.token, file.id))
+                MediaPreview(file.name, file.mime, file.size, file.share.token, sourceUri = repository.localSource(file.share.token, file.id), cloudFileId = if (file.download_url != null) file.id else null)
                 TextButton({ preview = false }) { Text("Close preview") }
             } else FilledTonalButton({ preview = true }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) { Icon(QuantaIcons.Play, null, Modifier.size(19.dp)); Text("Preview file", Modifier.padding(start = 9.dp)) }
-            Button({ actions.download(file.share.token, SharedFile(file.name, file.size, file.mime, file.created_at, file.share.download_url, preview_url = file.share.preview_url)) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) { Icon(QuantaIcons.Download, null, Modifier.size(19.dp)); Text("Download file", Modifier.padding(start = 9.dp)) }
+            Button({ actions.download(file.share.token, SharedFile(file.name, file.size, file.mime, file.created_at, file.share.download_url, preview_url = file.share.preview_url, cloud_file_id = if (file.download_url != null) file.id else null)) }, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(16.dp)) { Icon(QuantaIcons.Download, null, Modifier.size(19.dp)); Text("Download file", Modifier.padding(start = 9.dp)) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FileAction("Share link", QuantaIcons.Share, { actions.share(url) }, Modifier.weight(1f))
                 FileAction("Copy link", QuantaIcons.Copy, { actions.copy(url) }, Modifier.weight(1f))
