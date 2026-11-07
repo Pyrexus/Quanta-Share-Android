@@ -39,7 +39,7 @@ import okio.BufferedSink
     val public_origin: String,
     val abuse_email: String? = null,
 )
-@Serializable data class UploadSession(val id: String, val upload_token: String, val part_size: Long, val total_parts: Long)
+@Serializable data class UploadSession(val id: String, val upload_token: String, val part_size: Long, val total_parts: Long, val upload_transport: String? = null)
 @Serializable data class UploadedPart(val part_number: Long, val status: String, val size: Long? = null, val hash: String? = null)
 @Serializable data class UploadState(
     val id: String,
@@ -50,6 +50,7 @@ import okio.BufferedSink
     val total_parts: Long,
     val expires_at: Long,
     val finalization_error: String? = null,
+    val upload_transport: String? = null,
 )
 @Serializable data class RemoteFile(val id: String, val name: String, val size: Long, val mime: String)
 @Serializable data class RemoteShare(val token: String, val url: String, val download_url: String, val short_url: String? = null, val preview_url: String? = null)
@@ -90,8 +91,9 @@ fun friendlyError(code: String, status: Int = 0): String = when {
     else -> "The transfer could not finish. Please try again."
 }
 
-data class ApiTimeouts(val metadataCallMillis: Long = 120_000, val uploadIdleMillis: Long = 30_000, val uploadReceiptMillis: Long = 120_000) {
-    init { require(metadataCallMillis > 0 && uploadIdleMillis > 0 && uploadReceiptMillis > 0) }
+data class ApiTimeouts(val metadataCallMillis: Long = 120_000, val uploadIdleMillis: Long = 30_000, val uploadReceiptMillis: Long = 120_000,
+    val streamHandshakeMillis: Long = 30_000, val streamProgressMillis: Long = 300_000) {
+    init { require(metadataCallMillis > 0 && uploadIdleMillis > 0 && uploadReceiptMillis > 0 && streamHandshakeMillis > 0 && streamProgressMillis > 0) }
 }
 
 /** Fixed-origin HTTPS only. No cookies, logging, redirects, or application/admin keys. */
@@ -205,6 +207,14 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
     }
     suspend fun putPart(id: String, token: String, number: Long, size: Long, sha256: String, input: () -> InputStream, progress: (Long) -> Unit) {
         putPart(id, token, number, size, sha256, input, progress, {})
+    }
+    suspend fun streamUpload(id: String, token: String, size: Long, partSize: Long, input: suspend (Long) -> InputStream,
+        progress: (Long) -> Unit, checkpoint: suspend (Long) -> Unit) {
+        require(size in 0..MAX_SAFE_BYTES && partSize in 1..8L * 1024 * 1024)
+        val connection = request("v1", "public", "uploads", urls.uploadId(id), "stream")
+            .header("Origin", urls.origin.toString().removeSuffix("/"))
+            .header("Sec-WebSocket-Protocol", "${UploadSocketTransport.PROTOCOL}, bearer.${urls.token(token)}").build()
+        UploadSocketTransport(uploadClient, timeouts.streamHandshakeMillis, timeouts.streamProgressMillis).send(connection, size, partSize, input, progress, checkpoint, ::apiError)
     }
     internal suspend fun putPart(id: String, token: String, number: Long, size: Long, sha256: String, input: () -> InputStream, progress: (Long) -> Unit, bodySent: () -> Unit) = coroutineScope {
         require(number >= 0 && size in 1..50L * 1024 * 1024 && Regex("[a-f0-9]{64}").matches(sha256))

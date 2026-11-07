@@ -7,6 +7,7 @@ The base origin is configured at build time. Users cannot change it in the app. 
 | Availability and abuse contact | `GET /v1/public/config` | None |
 | Start upload | `POST /v1/public/uploads` | None |
 | Resume status and part pages | `GET /v1/public/uploads/{id}` | Upload bearer token |
+| Continuous upload | `GET /v1/public/uploads/{id}/stream` (WebSocket upgrade) | Upload capability in `Sec-WebSocket-Protocol` |
 | Upload numbered part | `PUT /v1/public/uploads/{id}/parts/{n}` | Upload bearer token |
 | Verify and publish | `POST /v1/public/uploads/{id}/complete` | Upload bearer token |
 | Abort unfinished upload | `DELETE /v1/public/uploads/{id}` | Upload bearer token |
@@ -24,13 +25,17 @@ The base origin is configured at build time. Users cannot change it in the app. 
 | Publish batch collection | `POST /v1/public/collections` | Cloud session or anonymous identity + upload capabilities |
 | Collection metadata | `GET /v1/public/collections/{token}` | Link capability |
 
-Responses wrap results in `data`, or failures in `error`. Initialization sends `name`, `size`, and `mime` and returns `id`, `upload_token`, `part_size`, and `total_parts`. File sizes and counters use `Long`, within the service’s safe byte representation. All formats are accepted; there is no application-configured per-file quota. Device storage and service resources remain finite.
+Responses wrap results in `data`, or failures in `error`. Initialization sends `name`, `size`, and `mime` and returns `id`, `upload_token`, `part_size`, `total_parts`, and `upload_transport: "websocket"` for supported sessions. File sizes and counters use `Long`, within the service’s safe byte representation. All formats are accepted; there is no application-configured per-file quota. Device storage and service resources remain finite.
 
-Before an upload, the app snapshots the selected stream into independently authenticated encrypted records and computes SHA-256. It prepares the next bounded part while sending the current part, preserving sequential durable checkpoints. Each part sends `application/octet-stream`, an exact content length, and `X-Part-SHA256`. Receipts and resumed part pages are checked before advancing durable checkpoints. Initialization is not automatically retried because a lost response has an unknown capability. Replay-safe operations retry transient failures at most three times, with server cooldowns respected.
+Known-size files start a supported upload session immediately. A progressive source reads, encrypts, and syncs bounded local records only as the connection asks for bytes. Already-read bytes remain immutable for reconnects and process recovery; the selected provider is checked against the cached prefix before reading a resumed tail. Unknown-size providers and legacy sessions retain full snapshot preparation and the compatible HTTP part path.
+
+The app upgrades a fixed-origin connection with protocols `quanta-upload-v1` and `bearer.<upload_token>`; only the protocol name is echoed, and the token stays out of URLs. `ready` supplies the durable absolute offset and receive limits. Binary frames are at most 256 KiB, the local socket queue stays at most 1 MiB, and outstanding bytes stay within the server's two-checkpoint receive window. `ack` reports received progress and committed offsets separately. Send `finish` after exactly the declared size and wait for `complete` before publication. Interrupted connections reopen at the durable server offset. Handshake timeout is 30 seconds; five minutes without file progress ends a stalled attempt. Heartbeats do not count as progress.
+
+The legacy part API sends `application/octet-stream`, an exact content length, and `X-Part-SHA256`. Receipts and resumed pages are checked before advancing durable checkpoints. Initialization is not automatically retried because a lost response has an unknown capability. Replay-safe operations retain the transfer recovery policy and respect server cooldowns.
 
 Completion can return `202` with `state: "finalizing"` and `retry_after`. The app polls the same endpoint. `retry=1` is used only to restart a previously failed verification, then removed from subsequent polls. Completion is idempotent. Publication is checked against the original size and the SHA-256 exposed in the download’s strong ETag.
 
-Upload integrity is recorded while network parts arrive. Quanta Cloud stores files up to 2 GB as one native object and splits only larger files at the storage boundary. Small HTTP parts are transport checkpoints rather than separate final storage objects. Existing downloads keep their original compatible range format.
+Upload integrity is recorded while bytes arrive. Quanta Cloud stores files up to 2 GB as one native object and splits larger files at the storage boundary. Internal packets and recovery checkpoints do not create separate final storage objects. Existing downloads keep their original compatible range format.
 
 Initialization may include the private `profile_token` and an `anonymous` flag. Display names come from the verified Google account profile. A collection contains up to 100 completed upload capabilities and a UUID `request_id` for idempotent publication. New shared links always use eight case-sensitive alphanumeric characters; legacy 43- and 22-character capabilities remain accepted. Preview and download URLs are validated against the configured HTTPS origin.
 

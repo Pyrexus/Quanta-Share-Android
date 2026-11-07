@@ -21,6 +21,7 @@ Native file sharing and your personal Quanta Cloud. Pick files, share one link, 
 - **Any file format** — photos, videos, documents, archives, and everything in between.
 - **Batch sharing** — one compact link for selected files, with a swipeable media collection.
 - **Resumable transfers** — real progress, upload/download speed, time remaining, pause, resume, retry, and cancellation recovery.
+- **Continuous uploads** — one persistent connection overlaps sending and storage, with immediate sending for files whose size is known.
 - **Verified downloads** — SHA-256 checks before files are saved to your chosen folder.
 - **Quanta Cloud** — sign in with Google to restore your library across devices, with folders, search, media filters, usage statistics, rename, move, and downloads.
 - **Native previews** — images with pinch and pan, animated GIFs, video, audio, multipage PDFs, text, and information for other files.

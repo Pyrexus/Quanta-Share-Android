@@ -18,6 +18,7 @@ import app.quantashare.android.util.DOWNLOAD_RANGE_BYTES
 import app.quantashare.android.util.ENCRYPTED_RECORD_BYTES
 import app.quantashare.android.util.FileRules
 import app.quantashare.android.util.MAX_SAFE_BYTES
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.security.GeneralSecurityException
@@ -140,15 +141,20 @@ class TransferEngine(
         return item
     }
     private suspend fun upload(id: String, epoch: Long, notify: (TransferRecord) -> Unit) {
-        var item = snapshot(id, epoch, notify)
+        var item = row(id, epoch)
+        if (item.cacheReady && !cache.exists(id)) throw TransferFailure("SOURCE_UNAVAILABLE", "The private file copy is missing. Remove this transfer and choose the file again.")
+        // A provider without a declared length still needs a complete snapshot
+        // to establish the upload manifest. Known lengths can start immediately.
+        if (item.size < 0) item = snapshot(id, epoch, notify)
         item = change(id, epoch, notify) { it.copy(status = TransferStatus.UPLOADING, error = null, errorCode = null, progressBytes = minOf(it.nextPart * it.partSize, it.size)) }
         var retryVerification = false
         if (item.uploadId != null && item.uploadToken != null) {
             var status = recover(id, epoch, notify) { api.uploadState(checkNotNull(item.uploadId), checkNotNull(item.uploadToken)) }
             if (status.state == "aborted" || (status.state in setOf("pending", "uploading") && status.expires_at <= System.currentTimeMillis())) {
-                item = change(id, epoch, notify) { it.copy(uploadId = null, uploadToken = null, partSize = 0, nextPart = 0, progressBytes = 0) }
+                item = change(id, epoch, notify) { it.copy(uploadId = null, uploadToken = null, uploadTransport = null, partSize = 0, nextPart = 0, progressBytes = 0) }
             } else {
                 if (status.part_size != item.partSize || status.total_parts != FileRules.parts(item.size, item.partSize)) throw ProtocolException()
+                item = change(id, epoch, notify) { it.copy(uploadTransport = status.upload_transport ?: it.uploadTransport) }
                 retryVerification = status.finalization_error != null
                 if (status.state in setOf("completing", "completed")) {
                     item = change(id, epoch, notify) { it.copy(nextPart = status.total_parts, progressBytes = it.size) }
@@ -165,15 +171,58 @@ class TransferEngine(
             }
         }
         if (item.uploadId == null || item.uploadToken == null) {
-            if (repository.state.value.cloudIdentity?.firebaseUid != null) refreshCloudIdentity?.invoke()
-            val identity = repository.state.value.cloudIdentity?.takeIf { it.id == item.cloudProfileId }
-            if (item.saveToCloud && item.cloudProfileId != null && (identity == null || identity.firebaseUid == null || identity.expiresAt <= System.currentTimeMillis()))
-                throw TransferFailure("LOGIN_REQUIRED", "Sign in to the account that started this upload, then resume to save it to Cloud.")
-            val session = api.initialize(item.name, item.size, item.mime, identity?.token, item.senderName == null)
-            item = change(id, epoch, notify) { it.copy(uploadId = session.id, uploadToken = session.upload_token, partSize = session.part_size, nextPart = 0) }
+            item = initializeUpload(id, epoch, notify, item)
+        }
+        if (item.uploadTransport != "websocket" && !item.cacheReady) {
+            val declaredSize = item.size
+            item = snapshot(id, epoch, notify)
+            // Older servers may not advertise the stream. No part has been sent
+            // yet when a newly prepared snapshot establishes a different size.
+            if (item.size != declaredSize) {
+                if (item.nextPart != 0L) throw TransferFailure("FILE_CHANGED", "The selected file changed during upload. Choose it again.")
+                recover(id, epoch, notify) { api.abort(checkNotNull(item.uploadId), checkNotNull(item.uploadToken)) }
+                item = change(id, epoch, notify) { it.copy(uploadId = null, uploadToken = null, uploadTransport = null, partSize = 0, nextPart = 0) }
+                item = initializeUpload(id, epoch, notify, item)
+            }
+            item = change(id, epoch, notify) { it.copy(status = TransferStatus.UPLOADING, progressBytes = minOf(it.nextPart * it.partSize, it.size)) }
         }
         val total = FileRules.parts(item.size, item.partSize)
-        if (item.nextPart < total) coroutineScope {
+        if (item.uploadTransport == "websocket") {
+            val context = currentCoroutineContext()
+            val sourceUri = item.sourceUri
+            ProgressiveUploadSource(cache, id, item.size, {
+                if (sourceUri == null && item.size == 0L && item.cacheReady) ByteArrayInputStream(ByteArray(0))
+                else content.source(sourceUri ?: throw TransferFailure("SOURCE_UNAVAILABLE", "Choose this file again to finish uploading it."))
+            }, {
+                context.ensureActive()
+                val current = repository.record(id)
+                if (current == null || current.epoch != epoch || !current.status.pending || current.status == TransferStatus.CANCELLING) throw Superseded()
+            }).use { source ->
+                try {
+                    if (item.cacheReady && !source.completed || item.sha256 != null && source.sha256 != null && item.sha256 != source.sha256)
+                        throw TransferFailure("LOCAL_INTEGRITY", "The private file copy could not be verified. Choose the file again.")
+                    if (item.nextPart < total) recover(id, epoch, notify) {
+                        change(id, epoch, notify) { it.copy(error = null, errorCode = null) }
+                        var firstCheckpoint = true
+                        api.streamUpload(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), item.size, item.partSize,
+                            { offset -> source.open(offset) }, { received -> progress(id, epoch, received) }, { committed ->
+                                item = change(id, epoch, notify) { it.copy(nextPart = if (committed == it.size) total else committed / it.partSize,
+                                    cachedBytes = source.cachedBytes, cacheReady = source.completed, sha256 = source.sha256,
+                                    progressBytes = if (firstCheckpoint) committed else maxOf(it.progressBytes, committed), error = null, errorCode = null) }
+                                firstCheckpoint = false
+                            })
+                    }
+                    if (!source.completed) throw TransferFailure("LOCAL_INTEGRITY", "The saved upload copy is incomplete. Choose the file again.")
+                } finally {
+                    // The journal syncs bytes before sending. It also recovers
+                    // complete records after a crash between this metadata save.
+                    withContext(NonCancellable) {
+                        repository.update(id, epoch) { it.copy(cachedBytes = source.cachedBytes, cacheReady = source.completed, sha256 = source.sha256,
+                            sourceUri = if (source.completed) null else it.sourceUri, localUri = it.localUri ?: sourceUri) }?.let { item = it }
+                    }
+                }
+            }
+        } else if (item.nextPart < total) coroutineScope {
             // Hash one part ahead while the current part travels, using a single sequential
             // reader. Requests and acknowledged checkpoints stay ordered and resumable.
             cache.open(id, item.nextPart * item.partSize).use { hashInput ->
@@ -214,7 +263,7 @@ class TransferEngine(
                                 sent.await()
                                 // Avoid flashing a separate phase for fast receipts.
                                 delay(750)
-                                change(id, epoch, notify) { it.copy(error = "Saving this part securely…", errorCode = "UPLOAD_ACK") }
+                                change(id, epoch, notify) { it.copy(error = "Waiting for storage confirmation…", errorCode = "UPLOAD_ACK") }
                             }
                             try {
                                 api.putPart(checkNotNull(item.uploadId), checkNotNull(item.uploadToken), number, count, partHash,
@@ -252,11 +301,19 @@ class TransferEngine(
             }
         }
     }
+    private suspend fun initializeUpload(id: String, epoch: Long, notify: (TransferRecord) -> Unit, item: TransferRecord): TransferRecord {
+        if (repository.state.value.cloudIdentity?.firebaseUid != null) refreshCloudIdentity?.invoke()
+        val identity = repository.state.value.cloudIdentity?.takeIf { it.id == item.cloudProfileId }
+        if (item.saveToCloud && item.cloudProfileId != null && (identity == null || identity.firebaseUid == null || identity.expiresAt <= System.currentTimeMillis()))
+            throw TransferFailure("LOGIN_REQUIRED", "Sign in to the account that started this upload, then resume to save it to Cloud.")
+        val session = api.initialize(item.name, item.size, item.mime, identity?.token, item.senderName == null)
+        return change(id, epoch, notify) { it.copy(uploadId = session.id, uploadToken = session.upload_token, uploadTransport = session.upload_transport, partSize = session.part_size, nextPart = 0) }
+    }
     private suspend fun <T> recover(id: String, epoch: Long, notify: (TransferRecord) -> Unit, block: suspend (Boolean) -> T): T = recoverTransfer(
         onRetry = { error, seconds ->
             if (error is TransferFailure) throw error
             val message = if (error is ApiException && error.code == "PART_BUSY")
-                "The server is finishing this part. Continuing automatically…"
+                "The server is reconnecting this upload. Continuing automatically…"
             else "Connection interrupted. Retrying automatically in ${seconds}s…"
             change(id, epoch, notify) { it.copy(error = message, errorCode = "UPLOAD_RETRY") }
         },

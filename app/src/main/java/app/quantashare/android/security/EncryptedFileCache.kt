@@ -16,6 +16,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /** Private encrypted snapshots; no source filenames are used as filesystem paths. */
 class EncryptedFileCache(private val root: File, private val vault: VaultCipher) {
+    data class CachedPrefix(val bytes: Long, val records: Long)
     private val random = SecureRandom()
     private val magic = 0x51534831
     private fun file(id: String): File {
@@ -98,6 +99,32 @@ class EncryptedFileCache(private val root: File, private val vault: VaultCipher)
             output.flush(); stream.fd.sync()
         }
         return index
+    }
+    /** Recover only authenticated complete records. A process can die after a
+     * record is durable but before transfer metadata is saved, so the encrypted
+     * journal itself is authoritative. A torn final record was never sent. */
+    fun recoverPrefix(id: String, maximumBytes: Long, onRecord: (ByteArray) -> Unit = {}): CachedPrefix {
+        require(maximumBytes >= 0)
+        val target = file(id)
+        val key = DataInputStream(FileInputStream(target)).use { header(it, id) }
+        RandomAccessFile(target, "rw").use { data ->
+            data.seek(69)
+            var total = 0L
+            var index = 0L
+            while (data.filePointer < data.length()) {
+                val start = data.filePointer
+                if (data.length() - start < 4) { data.setLength(start); data.fd.sync(); break }
+                val count = data.readInt()
+                require(count in 1..ENCRYPTED_RECORD_BYTES && count <= maximumBytes - total) { "Invalid cached source size" }
+                if (data.length() - data.filePointer < 12L + count + 16) { data.setLength(start); data.fd.sync(); break }
+                val nonce = ByteArray(12).also(data::readFully)
+                val sealed = ByteArray(count + 16).also(data::readFully)
+                val plain = crypt(Cipher.DECRYPT_MODE, key, nonce, sealed, id, index, count)
+                try { onRecord(plain) } finally { plain.fill(0) }
+                total += count; index++
+            }
+            return CachedPrefix(total, index)
+        }
     }
     fun open(id: String, offset: Long = 0): InputStream {
         require(offset >= 0)

@@ -48,6 +48,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val etag: String? = null,
     val uploadId: String? = null,
     val uploadToken: String? = null,
+    val uploadTransport: String? = null,
     val partSize: Long = 0,
     val nextPart: Long = 0,
     val shareToken: String? = null,

@@ -14,6 +14,7 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
@@ -25,6 +26,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -32,6 +35,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import okio.Buffer
+import okio.ByteString
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -59,6 +63,12 @@ class TransferEngineTest {
     private var wrongCheckpointHash = false
     private var transientPartFailures = 0
     private var slowReceipt = false
+    @Volatile private var streamEnabled = false
+    @Volatile private var stallStream = false
+    private val sourceReadBytes = AtomicLong()
+    @Volatile private var initializationReadBytes = -1L
+    @Volatile private var firstFrameReadBytes = -1L
+    private val firstStreamFrame = CompletableDeferred<Unit>()
     private val receivedPart = CompletableDeferred<Unit>()
     private val partSize = 1024 * 1024L
     @Before fun setUp() = runBlocking {
@@ -74,7 +84,10 @@ class TransferEngineTest {
         server = MockWebServer().apply { useHttps(serverCertificates.sslSocketFactory(), false); start() }
         api = QuantaApi(UrlPolicy(server.url("/").toString()), OkHttpClient.Builder().sslSocketFactory(clientCertificates.sslSocketFactory(), clientCertificates.trustManager).build())
         engine = TransferEngine(repository, cache, api, object : ContentAccess {
-            override fun source(uri: String) = ByteArrayInputStream(sourceBytes)
+            override fun source(uri: String) = object : ByteArrayInputStream(sourceBytes) {
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int = super.read(buffer, offset, length).also { if (it > 0) sourceReadBytes.addAndGet(it.toLong()) }
+                override fun read(): Int = super.read().also { if (it >= 0) sourceReadBytes.incrementAndGet() }
+            }
             override fun destination(uri: String) = ByteArrayOutputStream().also { saved = it }
         })
         server.dispatcher = object : Dispatcher() {
@@ -82,9 +95,11 @@ class TransferEngineTest {
                 val path = request.path.orEmpty().substringBefore('?')
                 return when {
                     path == "/v1/public/uploads" && request.method == "POST" -> {
+                        initializationReadBytes = sourceReadBytes.get()
                         declaredSize = sourceBytes.size.toLong()
-                        json("{\"id\":\"$uploadId\",\"upload_token\":\"$token\",\"part_size\":$partSize,\"total_parts\":${(declaredSize + partSize - 1) / partSize}}", 201)
+                        json("{\"id\":\"$uploadId\",\"upload_token\":\"$token\",\"part_size\":$partSize,\"total_parts\":${(declaredSize + partSize - 1) / partSize}${if (streamEnabled) ",\"upload_transport\":\"websocket\"" else ""}}", 201)
                     }
+                    path.endsWith("/stream") && streamEnabled -> streamResponse()
                     path.contains("/parts/") -> {
                         val number = path.substringAfterLast('/').toLong(); val bytes = request.body.readByteArray()
                         if (request.getHeader("Authorization") != "Bearer $token" || request.getHeader("X-Part-SHA256") != MessageDigest.getInstance("SHA-256").digest(bytes).hex()) return MockResponse().setResponseCode(401)
@@ -107,7 +122,7 @@ class TransferEngineTest {
                             val sha = if (wrongCheckpointHash) "0".repeat(64) else MessageDigest.getInstance("SHA-256").digest(parts.getValue(it)).hex()
                             "{\"part_number\":$it,\"status\":\"$state\",\"size\":${parts.getValue(it).size},\"hash\":\"$sha\"}"
                         }
-                        json("{\"id\":\"$uploadId\",\"state\":\"uploading\",\"parts\":[$checkpoint],\"part_size\":$partSize,\"total_parts\":${(declaredSize + partSize - 1) / partSize},\"expires_at\":${System.currentTimeMillis() + 600_000}}")
+                        json("{\"id\":\"$uploadId\",\"state\":\"uploading\",\"parts\":[$checkpoint],\"part_size\":$partSize,\"total_parts\":${(declaredSize + partSize - 1) / partSize},\"expires_at\":${System.currentTimeMillis() + 600_000}${if (streamEnabled) ",\"upload_transport\":\"websocket\"" else ""}}")
                     }
                     path == "/s/$token/download" -> {
                         val remote = if (parts.isEmpty()) sourceBytes else parts.keys.sorted().fold(ByteArray(0)) { acc, key -> acc + parts.getValue(key) }
@@ -125,6 +140,93 @@ class TransferEngineTest {
                 }
             }
         }
+    }
+    private fun streamResponse(): MockResponse = MockResponse().setHeader("Sec-WebSocket-Protocol", "quanta-upload-v1")
+        .withWebSocketUpgrade(object : WebSocketListener() {
+            private var received = parts.values.sumOf { it.size.toLong() }
+            private var durable = received
+            private var pending = ByteArrayOutputStream()
+            override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+                webSocket.send("{\"type\":\"ready\",\"offset\":$durable,\"size\":$declaredSize,\"part_size\":$partSize,\"window_bytes\":${2 * partSize},\"frame_bytes\":262144}")
+            }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                if (firstFrameReadBytes < 0) firstFrameReadBytes = sourceReadBytes.get()
+                firstStreamFrame.complete(Unit)
+                val data = bytes.toByteArray()
+                var position = 0
+                while (position < data.size) {
+                    val count = minOf(data.size - position, partSize.toInt() - pending.size())
+                    pending.write(data, position, count); position += count; received += count
+                    if (pending.size() == partSize.toInt() || received == declaredSize) {
+                        if (!stallStream) { parts[durable / partSize] = pending.toByteArray(); durable = received }
+                        pending = ByteArrayOutputStream()
+                    }
+                }
+                webSocket.send("{\"type\":\"ack\",\"received\":$received,\"committed\":$durable}")
+            }
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (text.contains("finish")) {
+                    if (durable != declaredSize) { webSocket.close(1008, "Incomplete fixture upload"); return }
+                    webSocket.send("{\"type\":\"complete\",\"committed\":$durable}")
+                    webSocket.close(1000, "Done")
+                } else webSocket.send("{\"type\":\"pong\"}")
+            }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
+        })
+
+    @Test fun knownSizeStreamInitializesAndSendsBeforePreparingTheWholeFile() = runBlocking {
+        streamEnabled = true
+        sourceBytes = ByteArray(5 * 1024 * 1024 + 17) { (it % 251).toByte() }
+        val id = UUID.randomUUID().toString()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "continuous.bin", size = sourceBytes.size.toLong(), sourceUri = "content://fixture/source")))
+        engine.run(id, 0)
+        assertEquals(0L, initializationReadBytes)
+        assertTrue(firstFrameReadBytes in 1 until sourceBytes.size.toLong())
+        assertEquals(TransferStatus.COMPLETE, repository.record(id)?.status)
+        assertArrayEquals(sourceBytes, parts.keys.sorted().fold(ByteArray(0)) { acc, key -> acc + parts.getValue(key) })
+        assertEquals(MessageDigest.getInstance("SHA-256").digest(sourceBytes).hex(), repository.record(id)?.sha256)
+        assertNull(repository.record(id)?.sourceUri); assertFalse(cache.exists(id))
+        val requests = generateSequence { server.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS) }.toList()
+        assertEquals(1, requests.count { it.path?.endsWith("/stream") == true })
+        assertFalse(requests.any { it.path?.contains("/parts/") == true })
+    }
+
+    @Test fun interruptedStreamKeepsItsPartialJournalAndResumesWithoutAnotherInitialization() = runBlocking {
+        streamEnabled = true; stallStream = true
+        sourceBytes = ByteArray(5 * 1024 * 1024 + 17) { (it % 241).toByte() }
+        val id = UUID.randomUUID().toString()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "resume-stream.bin", size = sourceBytes.size.toLong(), sourceUri = "content://fixture/source")))
+        val transfer = launch { engine.run(id, 0) }
+        withTimeout(10_000) { firstStreamFrame.await() }
+        withTimeout(5_000) { transfer.cancelAndJoin() }
+        val paused = checkNotNull(repository.record(id))
+        assertEquals(TransferStatus.PAUSED, paused.status); assertEquals(uploadId, paused.uploadId)
+        assertTrue(paused.cachedBytes in 1 until paused.size); assertFalse(paused.cacheReady)
+        assertNotNull(paused.sourceUri); assertTrue(cache.exists(id))
+        stallStream = false
+        repository.update(id) { it.copy(status = TransferStatus.QUEUED, epoch = 1) }
+        engine.run(id, 1)
+        assertEquals(TransferStatus.COMPLETE, repository.record(id)?.status)
+        assertArrayEquals(sourceBytes, parts.keys.sorted().fold(ByteArray(0)) { acc, key -> acc + parts.getValue(key) })
+        val requests = generateSequence { server.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS) }.toList()
+        assertEquals(1, requests.count { it.path == "/v1/public/uploads" })
+        assertEquals(2, requests.count { it.path?.endsWith("/stream") == true })
+    }
+
+    @Test fun resumedPartialJournalRejectsAChangedSourceBeforePublishing() = runBlocking {
+        streamEnabled = true; stallStream = true
+        sourceBytes = ByteArray(5 * 1024 * 1024 + 17) { (it % 211).toByte() }
+        val id = UUID.randomUUID().toString()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "changed-stream.bin", size = sourceBytes.size.toLong(), sourceUri = "content://fixture/source")))
+        val transfer = launch { engine.run(id, 0) }
+        withTimeout(10_000) { firstStreamFrame.await() }
+        withTimeout(5_000) { transfer.cancelAndJoin() }
+        sourceBytes = sourceBytes.copyOf().also { it[0] = (it[0] + 1).toByte() }; stallStream = false
+        repository.update(id) { it.copy(status = TransferStatus.QUEUED, epoch = 1) }
+        engine.run(id, 1)
+        assertEquals(TransferStatus.FAILED, repository.record(id)?.status)
+        assertEquals("FILE_CHANGED", repository.record(id)?.errorCode)
+        assertEquals(0, completedCalls); assertNull(repository.record(id)?.shareUrl)
     }
     private fun json(data: String, code: Int = 200) = MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody("{\"data\":$data}")
     @After fun tearDown() { scope.cancel(); server.shutdown() }
