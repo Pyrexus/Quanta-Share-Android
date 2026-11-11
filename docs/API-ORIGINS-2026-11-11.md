@@ -27,4 +27,10 @@ Build-property checks generated distinct quoted origins with trailing-slash norm
 
 Final JVM validation passed **98 tests**. Debug and release lint and the debug APK build passed against the final sources. The local HTTPS split-origin contracts and existing native interaction regressions passed **10 device cases** on Quanta_36 / Android 16. No production transfer was performed for these checks.
 
-No deployment, APK publication, or push of this Android migration branch is part of this client handoff. The pre-existing `docs/FIREBASE.md` changes and `.tmp` files are preserved.
+## Resumed verification
+
+The migration is published in [PR #7](https://github.com/Pyrexus/Quanta-Share-Android/pull/7), including the prerequisite interaction fixes in [PR #6](https://github.com/Pyrexus/Quanta-Share-Android/pull/6). The README now documents independent origin configuration, and Firebase setup links to the separate API and web repositories. The Firebase guide's simpler resource description was retained; its stray heading text was removed and production CI requirements were clarified.
+
+The resumed local Gradle check completed successfully with debug/release lint, 98 matching JVM test results, and debug APK assembly. Gradle reused unchanged test and build outputs. A fresh local headless emulator startup produced a System UI startup ANR before it completed boot; that attempt is excluded from native test evidence. The previous 10 passing native cases above describe the earlier run against the same app sources. [Current PR checks](https://github.com/Pyrexus/Quanta-Share-Android/pull/7/checks) provide independent Linux build and native device verification.
+
+The test APK is `app/build/outputs/apk/debug/app-debug.apk`. This migration keeps app version `1.4.0` / code `8` and does not publish an Android release. API deployment and the synthetic production transfer are reported by the independent API repository. Temporary local files remain untracked.
