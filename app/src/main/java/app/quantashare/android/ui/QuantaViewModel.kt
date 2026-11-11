@@ -125,6 +125,7 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         val next = transform(current)
         if (next.saveToCloud && !current.saveToCloud && graph.accounts.currentUser == null) {
             openSettings(); notice("Sign in to save uploads to Cloud.")
+            return@guarded
         }
         if (next.wifiOnly != current.wifiOnly) graph.transfers.wifiOnly(next.wifiOnly)
         else graph.repository.preferences(transform)

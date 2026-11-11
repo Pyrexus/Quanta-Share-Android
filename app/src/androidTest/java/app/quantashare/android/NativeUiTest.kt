@@ -11,7 +11,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.lifecycle.ViewModelProvider
 import app.quantashare.android.data.AppTheme
+import app.quantashare.android.ui.QuantaViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Assert.assertEquals
@@ -64,5 +66,18 @@ class NativeUiTest {
         compose.onNodeWithTag("profile.signIn").assertIsDisplayed()
         val graph = (compose.activity.application as QuantaApplication).graph
         assertEquals(0, graph.repository.state.value.records.size)
+    }
+    @Test fun signedOutCloudToggleDoesNotChangeAnonymousUploadPreference() {
+        val graph = (compose.activity.application as QuantaApplication).graph
+        graph.accounts.clearSession()
+        runBlocking { graph.repository.preferences { it.copy(saveToCloud = false) } }
+        lateinit var change: kotlinx.coroutines.Job
+        compose.runOnUiThread {
+            val model = ViewModelProvider(compose.activity)[QuantaViewModel::class.java]
+            change = model.preferences { it.copy(saveToCloud = true) }
+        }
+        runBlocking { change.join() }
+        assertEquals(false, graph.repository.state.value.preferences.saveToCloud)
+        compose.onNodeWithTag("profile.signIn").assertIsDisplayed()
     }
 }
