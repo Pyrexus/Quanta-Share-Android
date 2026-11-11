@@ -62,10 +62,19 @@ class NativeUiTest {
         compose.onNodeWithText("Use a full Quanta Share link. Other links can’t be opened here.").assertIsDisplayed()
     }
     @Test fun signedOutCloudUploadOpensGoogleSignInWithoutSchedulingFiles() {
+        val graph = (compose.activity.application as QuantaApplication).graph
+        runBlocking { graph.repository.preferences { it.copy(saveToCloud = true) } }
         compose.onNodeWithTag("home.choose").performClick()
         compose.onNodeWithTag("profile.signIn").assertIsDisplayed()
-        val graph = (compose.activity.application as QuantaApplication).graph
         assertEquals(0, graph.repository.state.value.records.size)
+    }
+    @Test fun signedOutDefaultAllowsChoosingAnonymousFiles() {
+        val graph = (compose.activity.application as QuantaApplication).graph
+        compose.runOnUiThread {
+            val model = ViewModelProvider(compose.activity)[QuantaViewModel::class.java]
+            assertEquals(false, graph.repository.state.value.preferences.saveToCloud)
+            assertEquals(true, model.canChooseFiles())
+        }
     }
     @Test fun signedOutCloudToggleDoesNotChangeAnonymousUploadPreference() {
         val graph = (compose.activity.application as QuantaApplication).graph

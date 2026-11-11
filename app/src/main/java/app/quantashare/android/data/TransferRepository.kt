@@ -17,10 +17,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 class TransferRepository(private val root: File, private val cipher: VaultCipher, scope: CoroutineScope) {
     private companion object { const val MAX_HISTORY_BYTES = 32 * 1024 * 1024 }
+    @Serializable private data class StoredCloudPreference(val saveToCloud: Boolean? = null)
+    @Serializable private data class StoredPreferences(val preferences: StoredCloudPreference = StoredCloudPreference())
     private val mutex = Mutex()
     private val initialized = CompletableDeferred<Unit>()
     private val json = Json { ignoreUnknownKeys = true }
@@ -42,8 +45,13 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
                     require(path.length() <= MAX_HISTORY_BYTES.toLong() + VaultCipher.SEALED_OVERHEAD_BYTES)
                     val plain = cipher.decrypt(path.readBytes(), "quanta:history:v1")
                     try {
-                        val loaded = json.decodeFromString<AppState>(plain.toString(Charsets.UTF_8))
-                        mutable.value = loaded.copy(preferences = loaded.preferences.copy(protectScreens = false, reduceMotion = false), records = loaded.records.map { legacy ->
+                        val serialized = plain.toString(Charsets.UTF_8)
+                        val loaded = json.decodeFromString<AppState>(serialized)
+                        // Older vaults omitted the previous true default. Keep that
+                        // choice for linked accounts; future vaults encode it explicitly.
+                        val storedCloudPreference = json.decodeFromString<StoredPreferences>(serialized).preferences.saveToCloud
+                        val cloudSaving = storedCloudPreference ?: (loaded.cloudIdentity?.firebaseUid != null)
+                        mutable.value = loaded.copy(preferences = loaded.preferences.copy(protectScreens = false, reduceMotion = false, saveToCloud = cloudSaving), records = loaded.records.map { legacy ->
                             val it = legacy.copy(shareUrl = legacy.shareUrl?.replace("tgstore.100coldice.workers.dev", "quanta-share.100coldice.workers.dev"),
                                 cloudProfileId = legacy.cloudProfileId ?: loaded.cloudIdentity?.id,
                                 bytesPerSecond = 0, sampleAt = 0)
@@ -130,7 +138,11 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
         val signed = identity?.firebaseUid != null
         val next = mutable.value.copy(cloudIdentity = identity,
             legacyCloudToken = if (signed) null else mutable.value.legacyCloudToken,
-            preferences = if (signed) mutable.value.preferences.copy(displayName = checkNotNull(identity).name) else mutable.value.preferences,
+            preferences = when {
+                signed -> mutable.value.preferences.copy(displayName = checkNotNull(identity).name)
+                identity == null -> mutable.value.preferences.copy(displayName = "", saveToCloud = false)
+                else -> mutable.value.preferences
+            },
             records = if (signed && legacyOwnerId != null) mutable.value.records.map { row ->
                 if (row.cloudProfileId == legacyOwnerId) row.copy(cloudProfileId = checkNotNull(identity).id) else row
             } else mutable.value.records)

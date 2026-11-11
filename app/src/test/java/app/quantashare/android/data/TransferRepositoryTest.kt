@@ -16,6 +16,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TransferRepositoryTest {
+    @Test fun freshPreferencesPermitAnonymousSharing() {
+        assertFalse(Preferences().saveToCloud)
+    }
+    @Test fun removingTheSignedIdentityAlsoDisablesCloudSavingAcrossRestart() = runBlocking {
+        val root = Files.createTempDirectory("quanta-sign-out").toFile(); val cipher = cipher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val repository = TransferRepository(root, cipher, scope)
+            repository.cloudIdentity(CloudIdentity("s".repeat(43), "owner", "Signed name", firebaseUid = "user", expiresAt = Long.MAX_VALUE))
+            repository.preferences { it.copy(saveToCloud = true, wifiOnly = true) }
+            repository.cloudIdentity(null)
+            val restored = TransferRepository(root, cipher, scope); restored.awaitLoaded()
+            assertNull(restored.state.value.cloudIdentity)
+            assertFalse(restored.state.value.preferences.saveToCloud)
+            assertEquals("", restored.state.value.preferences.displayName)
+            assertTrue(restored.state.value.preferences.wifiOnly)
+        } finally { scope.cancel() }
+    }
+    @Test fun legacySignedInCloudDefaultAndExplicitNewChoicesRemainStable() = runBlocking {
+        val root = Files.createTempDirectory("quanta-cloud-default").toFile(); val cipher = cipher()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val identity = CloudIdentity("s".repeat(43), "owner", firebaseUid = "user", expiresAt = Long.MAX_VALUE)
+            val legacy = Json.encodeToString(AppState(cloudIdentity = identity)).replace("\"saveToCloud\":false", "\"legacyCloudPreference\":true")
+            File(root, "history.vault").writeBytes(cipher.encrypt(legacy.toByteArray(Charsets.UTF_8), "quanta:history:v1"))
+            val repository = TransferRepository(root, cipher, scope); repository.awaitLoaded()
+            assertTrue(repository.state.value.preferences.saveToCloud)
+            repository.preferences { it.copy(saveToCloud = false) }
+            val restored = TransferRepository(root, cipher, scope); restored.awaitLoaded()
+            assertFalse(restored.state.value.preferences.saveToCloud)
+        } finally { scope.cancel() }
+    }
     private fun cipher(): VaultCipher {
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         return VaultCipher { key }

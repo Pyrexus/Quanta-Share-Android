@@ -77,6 +77,9 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
                 graph.repository.cloudIdentity(null)
                 graph.repository.preferences { it.copy(displayName = "") }
             }
+            if (currentUser == null && graph.repository.state.value.preferences.saveToCloud) {
+                graph.repository.preferences { it.copy(saveToCloud = false) }
+            }
             mutable.update { it.copy(authSignedIn = currentUser != null) }
             graph.transfers.recoverQueued(); refreshService()
             if (currentUser != null) refreshCloud()
