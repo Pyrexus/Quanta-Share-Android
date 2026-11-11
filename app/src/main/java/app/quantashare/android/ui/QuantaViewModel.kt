@@ -313,6 +313,11 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         cloudCheck?.cancel()
         if (graph.accounts.currentUser == null) {
             mutable.update { it.copy(authSignedIn = false, cloud = app.quantashare.android.network.CloudListing(), cloudLoading = false, cloudError = null) }
+            // Anonymous batches also retain publication capabilities after a
+            // connection failure. The offered Refresh action must retry them.
+            cloudCheck = guarded {
+                CloudPublishing.sync(graph.repository, graph.api, refreshCloudIdentity = { graph.accounts.ensureCloudIdentity(graph.repository, graph.api) })
+            }
             return
         }
         mutable.update { it.copy(cloudLoading = true, cloudError = null) }
