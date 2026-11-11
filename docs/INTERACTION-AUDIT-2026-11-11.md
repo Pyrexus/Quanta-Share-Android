@@ -1,6 +1,6 @@
 # Android interaction audit — 11 November 2026
 
-Base: latest `origin/main`, `c7952da`. This branch contains one commit for each of the three confirmed bugs below. The audit used synthetic local records, a local HTTPS server, JVM tests, and a native Android 16 emulator. Production uploads and account settings were not changed.
+Base: latest `origin/main`, `c7952da`. This branch contains one commit for each of the three confirmed app bugs below, plus a separate CI readiness correction. The audit used synthetic local records, a local HTTPS server, JVM tests, and a native Android 16 emulator. Production uploads and account settings were not changed.
 
 | ID | Severity | Real-life trigger | Previous result | Correction |
 | --- | --- | --- | --- | --- |
@@ -66,3 +66,13 @@ The test APK is `app/build/outputs/apk/debug/app-debug.apk`. It uses the separat
 Reviewed the selection and duplicate-confirmation flow, settings and account transitions, Cloud operations, receive-link inspection, transfer pause/resume/cancel paths, publication recovery, and native media lifecycle code. Existing JVM tests cover scoped URL handling, upload checkpoints and retries, exact download ranges, integrity verification, encrypted local state, and transfer recovery.
 
 The native regressions use synthetic accounts and completed records. They do not require a real Google sign-in, alter a production account, or perform a production upload. File-provider permission behavior, physical-device interruptions, and real Google account switching remain additional manual acceptance scenarios; this audit does not establish that every possible interaction is bug-free.
+
+## CI follow-up — Disabled animation prevented device tests from starting
+
+The PR's build job passed, but [device verification run 42953005465](https://github.com/Pyrexus/Quanta-Share-Android/actions/runs/42953005465) timed out before running tests. The workflow starts its emulator with `-no-boot-anim`; the readiness script required `init.svc.bootanim=stopped`. A disabled service never starts and can remain unset.
+
+The same failure was reproduced locally on Quanta_36: `sys.boot_completed=1`, `init.svc.bootanim` empty, `debug.sf.nobootanimation=1`, and `pm path android` successful. [Android 16 SurfaceFlinger](https://android.googlesource.com/platform/frameworks/native/+/refs/heads/android16-release/services/surfaceflinger/SurfaceFlinger.cpp) does not start the boot-animation service when that disabled flag is set.
+
+The extracted readiness function now accepts a stopped animation or an empty service with the explicit disabled flag. It still requires boot completion and a successful package-manager response; the existing app/System UI crash and ANR checks remain in place. Failed property queries, an active animation, and an empty service without the flag continue to block tests.
+
+Validation: all 11 mocked readiness cases passed, shell syntax checks passed, and the actual readiness function succeeded against the previously rejected local emulator. The mocked cases run in device CI before launching the emulator. No Android application code changed in this CI follow-up.

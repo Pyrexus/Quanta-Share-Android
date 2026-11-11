@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -uo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/device-readiness.sh"
 
 mkdir -p app/build/reports/ui-validation app/build/reports/live-transfer
 
@@ -8,9 +9,7 @@ mkdir -p app/build/reports/ui-validation app/build/reports/live-transfer
 deadline=$((SECONDS + 180))
 ready=0
 while [ "$SECONDS" -lt "$deadline" ]; do
-  if [ "$(timeout 10s adb shell getprop sys.boot_completed | tr -d '\r')" = '1' ] &&
-     [ "$(timeout 10s adb shell getprop init.svc.bootanim | tr -d '\r')" = 'stopped' ] &&
-     timeout 10s adb shell pm path android | grep -q '^package:'; then
+  if device_is_ready; then
     ready=1
     break
   fi
