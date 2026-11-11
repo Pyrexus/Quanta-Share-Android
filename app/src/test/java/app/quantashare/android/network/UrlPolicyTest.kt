@@ -6,6 +6,40 @@ import org.junit.Test
 class UrlPolicyTest {
     private val policy = UrlPolicy("https://files.example.test")
     private val token = "a".repeat(43)
+    @Test fun separatesTrustedTransportFromCanonicalShareOrigins() {
+        val split = UrlPolicy("https://api.example.test", "https://web.example.test")
+        assertEquals("https://api.example.test/v1/public/config", split.endpoint("v1", "public", "config").toString())
+        assertEquals("https://web.example.test/s/$token", split.shareUrl(token))
+        assertEquals("https://web.example.test/c/$token", split.collectionUrl(token))
+        assertEquals("https://web.example.test/s/$token/download", split.downloadUrl(token).toString())
+        assertEquals("https://api.example.test/s/$token/download", split.apiDownloadUrl(token).toString())
+        assertTrue(split.owns(split.apiDownloadUrl(token)))
+        assertFalse(split.owns(split.downloadUrl(token)))
+        assertEquals(token, split.parseShare("https://api.example.test/s/$token"))
+        assertEquals(token, split.parseShare(split.shareUrl(token)))
+        assertEquals(split.shareUrl(token), split.normalizeIncomingShare("https://api.example.test/s/$token/download"))
+        val fileId = "12345678-1234-4234-8234-123456789012"
+        assertEquals("https://api.example.test/v1/public/cloud/files/$fileId/preview", split.cloudContentUrl(fileId, true).toString())
+        assertFalse(split.owns(split.webEndpoint("v1", "public", "cloud", "files", fileId, "preview")))
+        for (value in listOf("https://evil.test/s/$token", "https://api.example.test:8443/s/$token", "https://web.example.test.evil.test/s/$token", "https://user:secret@web.example.test/s/$token")) {
+            assertNull(value, split.normalizeIncomingShare(value))
+        }
+        assertThrows(IllegalArgumentException::class.java) { UrlPolicy("https://api.example.test", "http://web.example.test") }
+        assertThrows(IllegalArgumentException::class.java) { UrlPolicy("https://api.example.test", "https://web.example.test/path") }
+    }
+    @Test fun canonicalizesLegacyLinksAndKeepsTheWebGatewayFallbackUsable() {
+        val web = "https://quanta-share.100coldice.workers.dev"
+        val api = "https://tgstore.100coldice.workers.dev"
+        for (split in listOf(UrlPolicy(api, web), UrlPolicy(web, web))) {
+            assertEquals("$web/s/$token", split.normalizeIncomingShare("$api/s/$token"))
+            assertEquals("$web/s/$token", split.normalizeIncomingShare("$api/s/$token/download"))
+            assertEquals("$web/c/$token", split.normalizeIncomingShare("$api/c/$token"))
+            assertNull(split.normalizeIncomingShare("https://tgstore.100coldice.workers.dev:8443/s/$token"))
+        }
+        val fallback = UrlPolicy(web, web)
+        assertTrue(fallback.owns(fallback.downloadUrl(token)))
+        assertEquals(fallback.apiDownloadUrl(token), fallback.downloadUrl(token))
+    }
     @Test fun acceptsOnlyCanonicalQuantaLinks() {
         assertEquals(token, policy.parseShare("  ${policy.shareUrl(token)}  "))
         assertEquals("https://files.example.test/s/$token/download", policy.downloadUrl(token).toString())

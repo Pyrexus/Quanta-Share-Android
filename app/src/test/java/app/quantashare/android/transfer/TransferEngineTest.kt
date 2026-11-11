@@ -43,6 +43,7 @@ import org.junit.Test
 
 class TransferEngineTest {
     private lateinit var server: MockWebServer
+    private lateinit var webServer: MockWebServer
     private lateinit var api: QuantaApi
     private lateinit var repository: TransferRepository
     private lateinit var cache: EncryptedFileCache
@@ -86,7 +87,8 @@ class TransferEngineTest {
         val serverCertificates = HandshakeCertificates.Builder().heldCertificate(certificate).build()
         val clientCertificates = HandshakeCertificates.Builder().addTrustedCertificate(certificate.certificate).build()
         server = MockWebServer().apply { useHttps(serverCertificates.sslSocketFactory(), false); start() }
-        api = QuantaApi(UrlPolicy(server.url("/").toString()), OkHttpClient.Builder().sslSocketFactory(clientCertificates.sslSocketFactory(), clientCertificates.trustManager).build())
+        webServer = MockWebServer().apply { useHttps(serverCertificates.sslSocketFactory(), false); start() }
+        api = QuantaApi(UrlPolicy(server.url("/").toString(), webServer.url("/").toString()), OkHttpClient.Builder().sslSocketFactory(clientCertificates.sslSocketFactory(), clientCertificates.trustManager).build())
         engine = TransferEngine(repository, cache, api, object : ContentAccess {
             override fun source(uri: String) = object : ByteArrayInputStream(sourceBytes) {
                 override fun read(buffer: ByteArray, offset: Int, length: Int): Int = super.read(buffer, offset, length).also { if (it > 0) sourceReadBytes.addAndGet(it.toLong()) }
@@ -278,7 +280,11 @@ class TransferEngineTest {
         assertEquals("HASH_MISMATCH", repository.record(id)?.errorCode)
         assertNull(repository.record(id)?.shareUrl)
     }
-    @After fun tearDown() { scope.cancel(); server.shutdown() }
+    @After fun tearDown() {
+        scope.cancel()
+        try { assertEquals("Resumed transfers must not route through canonical web links", 0, webServer.requestCount) }
+        finally { server.shutdown(); webServer.shutdown() }
+    }
     @Test fun uploadsAnImmutableEncryptedSnapshotAndPollsThenVerifiesBeforeSharing() = runBlocking {
         sourceBytes = ByteArray(2 * 1024 * 1024 + 31) { (it % 251).toByte() }; pendingCompletion = true
         val id = UUID.randomUUID().toString()

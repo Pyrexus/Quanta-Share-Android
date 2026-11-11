@@ -33,6 +33,7 @@ import org.junit.Test
 
 class UploadSocketTransportTest {
     private lateinit var server: MockWebServer
+    private lateinit var webServer: MockWebServer
     private lateinit var transport: OkHttpClient
     private lateinit var api: QuantaApi
     private val id = UUID.randomUUID().toString()
@@ -43,10 +44,14 @@ class UploadSocketTransportTest {
         val serverTls = HandshakeCertificates.Builder().heldCertificate(cert).build()
         val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
         server = MockWebServer().apply { useHttps(serverTls.sslSocketFactory(), false); start() }
+        webServer = MockWebServer().apply { useHttps(serverTls.sslSocketFactory(), false); start() }
         transport = OkHttpClient.Builder().sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager).build()
-        api = QuantaApi(UrlPolicy(server.url("/").toString()), transport)
+        api = QuantaApi(UrlPolicy(server.url("/").toString(), webServer.url("/").toString()), transport)
     }
-    @After fun tearDown() { server.shutdown() }
+    @After fun tearDown() {
+        try { assertEquals("Upload connections must stay on the API origin", 0, webServer.requestCount) }
+        finally { server.shutdown(); webServer.shutdown() }
+    }
     private fun ready(size: Long, offset: Long = 0) = """{"type":"ready","offset":$offset,"size":$size,"part_size":$partSize,"window_bytes":${2 * partSize},"frame_bytes":262144}"""
     private fun upgrade(listener: WebSocketListener) { server.enqueue(MockResponse().withWebSocketUpgrade(listener).setHeader("Sec-WebSocket-Protocol", "quanta-upload-v1")) }
 
@@ -75,6 +80,7 @@ class UploadSocketTransportTest {
         assertEquals("/v1/public/uploads/$id/stream", request.path)
         assertEquals("quanta-upload-v1, bearer.$token", request.getHeader("Sec-WebSocket-Protocol"))
         assertNull(request.getHeader("Authorization")); assertFalse(request.path.orEmpty().contains(token)); assertEquals(1, server.requestCount)
+        assertEquals(api.urls.origin.toString().removeSuffix("/"), request.getHeader("Origin"))
     }
 
     @Test fun resumesAtServerCheckpointWithTheSameUploadCapability() = runBlocking {

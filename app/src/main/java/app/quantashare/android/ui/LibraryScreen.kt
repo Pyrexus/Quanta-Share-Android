@@ -52,9 +52,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.TransferKind
+import app.quantashare.android.QuantaApplication
 import app.quantashare.android.data.TransferRecord
 import app.quantashare.android.data.TransferStatus
 import app.quantashare.android.util.FileRules
@@ -135,6 +137,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun FileDetailsSheet(record: TransferRecord, dismiss: () -> Unit, actions: AppActions, remove: (String) -> Unit) {
+    val urls = (LocalContext.current.applicationContext as QuantaApplication).graph.api.urls
     var preview by remember(record.id) { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -143,8 +146,8 @@ import kotlinx.coroutines.withContext
             Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)} · ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(record.createdAt))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FilledTonalButton({ preview = !preview }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) { Icon(if (preview) QuantaIcons.Close else QuantaIcons.Play, null, Modifier.size(19.dp)); Text(if (preview) "Close preview" else "Preview file", Modifier.padding(start = 9.dp)) }
             if (preview) MediaPreview(record.name, record.mime, record.size, record.shareToken, if (record.kind == TransferKind.DOWNLOAD) record.destinationUri else record.localUri)
-            val shareUrl = if (record.batchId != null && record.collectionUrl == null) null else if (record.collectionUrl != null) record.collectionShortUrl ?: record.collectionUrl
-                else record.shortUrl ?: record.shareUrl
+            val shareUrl = (if (record.batchId != null && record.collectionUrl == null) null else if (record.collectionUrl != null) record.collectionShortUrl ?: record.collectionUrl
+                else record.shortUrl ?: record.shareUrl)?.let { urls.normalizeIncomingShare(it) }
             if (record.batchId != null && record.collectionUrl == null) NoticeCard("Your file is uploaded. The collection link appears when every file is ready.", action = { TextButton(actions.refreshCloud) { Text("Refresh") } })
             shareUrl?.let { url ->
                 if (record.collectionUrl != null) Eyebrow("ONE LINK FOR YOUR COLLECTION", QuantaIcons.Grid)
