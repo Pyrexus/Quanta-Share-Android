@@ -210,6 +210,38 @@ class QuantaApiTest {
             MockResponse().setResponseCode(206).setHeader("ETag", etag).setHeader("Content-Range", "bytes 5-8/20").setBody("oops"),
         )) { server.enqueue(response); assertTrue(runCatching { api.range(token, metadata, 4, 7) }.exceptionOrNull() is ProtocolException) }
     }
+    @Test fun progressingDownloadOutlivesTheMetadataDeadline() = runBlocking {
+        val timed = QuantaApi(api.urls, transport, ApiTimeouts(metadataCallMillis = 100, downloadIdleMillis = 2_000))
+        val bytes = ByteArray(32 * 1024) { (it % 251).toByte() }
+        val metadata = DownloadMetadata(bytes.size.toLong(), etag, hash)
+        server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", etag)
+            .setHeader("Content-Range", "bytes 0-${bytes.lastIndex}/${bytes.size}")
+            .setBody(Buffer().write(bytes)).throttleBody(1024, 15, TimeUnit.MILLISECONDS))
+        val started = System.nanoTime()
+        assertArrayEquals(bytes, timed.range(token, metadata, 0, bytes.lastIndex.toLong()))
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) > 100)
+    }
+    @Test fun stalledDownloadHasAnIdleDeadlineAndRemainsRetryable() = runBlocking {
+        val timed = QuantaApi(api.urls, transport, ApiTimeouts(metadataCallMillis = 60_000, downloadIdleMillis = 200))
+        server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", etag)
+            .setHeader("Content-Range", "bytes 0-3/4").setBody("data").setBodyDelay(2, TimeUnit.SECONDS))
+        val failure = runCatching { withTimeout(3_000) { timed.range(token, DownloadMetadata(4, etag, hash), 0, 3) } }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertFalse(failure is ProtocolException)
+        assertFalse(failure is TimeoutCancellationException)
+    }
+    @Test fun validatesRangesAcrossTwoGiBAndAtTheEndOfThreePointFiveGiB() = runBlocking {
+        val size = 3_758_096_384L
+        val metadata = DownloadMetadata(size, etag, hash)
+        for (start in listOf(2_147_483_646L, 2_147_483_648L, size - 4)) {
+            val end = start + 3
+            val bytes = ByteArray(4) { ((start + it) % 251).toByte() }
+            server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", etag)
+                .setHeader("Content-Range", "bytes $start-$end/$size").setBody(Buffer().write(bytes)))
+            assertArrayEquals(bytes, api.range(token, metadata, start, end))
+            assertEquals("bytes=$start-$end", server.takeRequest().getHeader("Range"))
+        }
+    }
     @Test fun rejectsRedirectsWithoutForwardingUploadCapabilities() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://evil.test/steal"))
         val error = runCatching { api.uploadState(id, token) }.exceptionOrNull()

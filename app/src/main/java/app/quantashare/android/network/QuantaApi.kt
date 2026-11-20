@@ -97,8 +97,8 @@ fun friendlyError(code: String, status: Int = 0): String = when {
 }
 
 data class ApiTimeouts(val metadataCallMillis: Long = 120_000, val uploadIdleMillis: Long = 30_000, val uploadReceiptMillis: Long = 120_000,
-    val streamHandshakeMillis: Long = 30_000, val streamProgressMillis: Long = 300_000) {
-    init { require(metadataCallMillis > 0 && uploadIdleMillis > 0 && uploadReceiptMillis > 0 && streamHandshakeMillis > 0 && streamProgressMillis > 0) }
+    val streamHandshakeMillis: Long = 30_000, val streamProgressMillis: Long = 300_000, val downloadIdleMillis: Long = 90_000) {
+    init { require(metadataCallMillis > 0 && uploadIdleMillis > 0 && uploadReceiptMillis > 0 && streamHandshakeMillis > 0 && streamProgressMillis > 0 && downloadIdleMillis > 0) }
 }
 
 /** Fixed-origin HTTPS only. No cookies, logging, redirects, or application/admin keys. */
@@ -122,6 +122,11 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
         .callTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(timeouts.uploadIdleMillis, TimeUnit.MILLISECONDS).readTimeout(timeouts.uploadReceiptMillis, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS).build()
+    // Size-bounded downloads may make steady progress for longer than a metadata
+    // request. Bound the time between incoming bytes, not the whole response.
+    private val downloadClient = this.client.newBuilder()
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(timeouts.downloadIdleMillis, TimeUnit.MILLISECONDS).build()
     private val mediaJson = "application/json; charset=utf-8".toMediaType()
     private fun request(vararg segments: String): Request.Builder = Request.Builder()
         .url(urls.endpoint(*segments)).header("Accept", "application/json").header("Accept-Encoding", "identity")
@@ -354,7 +359,7 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
             try { urls.profileToken(session.session_token) } catch (_: IllegalArgumentException) { throw ProtocolException() }
         }
     }
-    suspend fun previewBytes(token: String, maximum: Int = 32 * 1024 * 1024, cloud: CloudAccess? = null): ByteArray = execute(downloadRequest(token, cloud = cloud, preview = true).build()) { response ->
+    suspend fun previewBytes(token: String, maximum: Int = 32 * 1024 * 1024, cloud: CloudAccess? = null): ByteArray = execute(downloadRequest(token, cloud = cloud, preview = true).build(), downloadClient) { response ->
         val body = response.body ?: throw ProtocolException()
         if (body.contentLength() > maximum) throw ProtocolException("Download this file to open the full preview.")
         val output = ByteArrayOutputStream()
@@ -371,7 +376,7 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
             output.toByteArray()
         } finally { buffer.fill(0) }
     }
-    suspend fun previewFile(token: String, destination: java.io.File, maximum: Long = 512L * 1024 * 1024, cloud: CloudAccess? = null) = execute(downloadRequest(token, cloud = cloud, preview = true).build()) { response ->
+    suspend fun previewFile(token: String, destination: java.io.File, maximum: Long = 512L * 1024 * 1024, cloud: CloudAccess? = null) = execute(downloadRequest(token, cloud = cloud, preview = true).build(), downloadClient) { response ->
         val body = response.body ?: throw ProtocolException()
         if (body.contentLength() > maximum) throw ProtocolException("Download this PDF to view it.")
         val buffer = ByteArray(64 * 1024)
@@ -398,7 +403,7 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
         require(start >= 0 && end >= start && end < metadata.size && end - start < 8L * 1024 * 1024)
         val request = downloadRequest(token, sessionToken, cloud).header("Range", "bytes=$start-$end")
             .header("If-Range", metadata.etag).header("Accept-Encoding", "identity").build()
-        return execute(request) { response ->
+        return execute(request, downloadClient) { response ->
             val length = end - start + 1
             // Streaming HTTP responses may omit Content-Length. Content-Range plus the
             // bounded read below still verifies the exact number of delivered bytes.
