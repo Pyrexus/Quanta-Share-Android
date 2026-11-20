@@ -63,6 +63,7 @@ class TransferEngineTest {
     private var writingChecks = 0
     private var wrongCheckpointHash = false
     private var transientPartFailures = 0
+    private var transientDownloadFailures = 0
     private var slowReceipt = false
     private var oneTimeDownload = false
     private var sessionCalls = 0
@@ -145,6 +146,7 @@ class TransferEngineTest {
                     path == "/s/$token/download" -> {
                         if (completionDigest) return MockResponse().setResponseCode(410)
                         if (oneTimeDownload && request.getHeader("X-Download-Session") != claimedSession) return MockResponse().setResponseCode(410)
+                        if (request.method == "GET" && transientDownloadFailures > 0) { transientDownloadFailures--; return MockResponse().setResponseCode(503) }
                         val remote = if (parts.isEmpty()) sourceBytes else parts.keys.sorted().fold(ByteArray(0)) { acc, key -> acc + parts.getValue(key) }
                         val sha = if (badHash) "0".repeat(64) else MessageDigest.getInstance("SHA-256").digest(remote).hex()
                         val etag = "\"$sha-1\""
@@ -387,6 +389,25 @@ class TransferEngineTest {
         assertEquals(TransferStatus.COMPLETE, repository.record(id)?.status); assertArrayEquals(sourceBytes, saved.toByteArray()); assertFalse(cache.exists(id))
         val requests = generateSequence { server.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS) }.toList().filter { it.method == "GET" }
         assertEquals(2, requests.size); assertEquals("bytes=8388608-8392706", requests.last().getHeader("Range"))
+    }
+    @Test fun downloadRecoversBeyondThreeFailuresWithoutChangingItsRangeOrSession() = runBlocking {
+        sourceBytes = ByteArray(1024 * 1024 + 31) { (it % 241).toByte() }
+        transientDownloadFailures = 3
+        oneTimeDownload = true
+        val id = UUID.randomUUID().toString()
+        val messages = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.DOWNLOAD, name = "recover.bin", size = sourceBytes.size.toLong(),
+            shareToken = token, destinationUri = "content://fixture/destination", oneTimeShare = true)))
+        engine.run(id, 0) { if (it.errorCode == "DOWNLOAD_RETRY") it.error?.let(messages::add) }
+        assertEquals(TransferStatus.COMPLETE, repository.record(id)?.status)
+        assertArrayEquals(sourceBytes, saved.toByteArray())
+        assertTrue(messages.any { it.contains("Retrying automatically") })
+        val requests = generateSequence { server.takeRequest(100, java.util.concurrent.TimeUnit.MILLISECONDS) }.toList().filter { it.method == "GET" }
+        assertEquals(4, requests.size)
+        assertEquals(1, requests.map { it.getHeader("Range") }.distinct().size)
+        assertTrue(requests.all { it.getHeader("X-Download-Session") == claimedSession })
+        assertEquals(2, sessionCalls)
+        assertFalse(cache.exists(id))
     }
     @Test fun neverSavesUnverifiedDownloadedContentAndIgnoresStaleJobs() = runBlocking {
         sourceBytes = ByteArray(501) { 7 }; badHash = true
