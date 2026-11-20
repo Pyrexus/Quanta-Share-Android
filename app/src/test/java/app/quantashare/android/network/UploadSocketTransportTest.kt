@@ -11,9 +11,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -198,13 +200,19 @@ class UploadSocketTransportTest {
         override fun close() { synchronized(lock) { closed.set(true); lock.notifyAll() } }
     }
 
-    @Test(timeout = 5000) fun cancellationClosesAProviderThatIgnoresThreadInterruption() = runBlocking {
+    @Test(timeout = 15000) fun cancellationClosesAProviderThatIgnoresThreadInterruption() = runBlocking {
         val input = CloseReleasedInput()
         upgrade(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send(ready(1)) }
         })
-        val error = runCatching { withTimeout(1000) { api.streamUpload(id, token, 1, partSize, { input }, {}, {}) } }.exceptionOrNull()
-        assertTrue(error is TimeoutCancellationException); assertTrue(input.started.get()); assertTrue(input.closed.get())
+        val transfer = launch { api.streamUpload(id, token, 1, partSize, { input }, {}, {}) }
+        try {
+            // Begin the cancellation test after the provider is actually blocked.
+            // Slow TLS setup on a busy runner must not stand in for this condition.
+            assertTrue("The upload must reach its source reader", withContext(Dispatchers.IO) { input.readingStarted.await(10, TimeUnit.SECONDS) })
+            withTimeout(2000) { transfer.cancelAndJoin() }
+            assertTrue(transfer.isCancelled); assertTrue(input.started.get()); assertTrue(input.closed.get())
+        } finally { transfer.cancelAndJoin() }
     }
 
     @Test(timeout = 5000) fun serverFailureClosesBlockedProviderAndKeepsTheStorageErrorCode() = runBlocking {
