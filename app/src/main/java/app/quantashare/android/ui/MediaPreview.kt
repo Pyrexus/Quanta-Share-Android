@@ -97,8 +97,8 @@ import kotlinx.coroutines.withContext
 @Composable private fun MediaPreviewContent(name: String, mime: String, size: Long, token: String?, sourceUri: String?, thumbnail: Boolean, cloud: app.quantashare.android.network.CloudAccess?, localFailure: () -> Unit) {
     val context = LocalContext.current
     val api = (context.applicationContext as QuantaApplication).graph.api
-    val headers = if (sourceUri == null && cloud != null) mapOf("Authorization" to "Bearer ${cloud.profileToken}") else emptyMap()
     val source = sourceUri ?: cloud?.let { api.cloudPreviewUrl(it.fileId) } ?: token?.let { api.urls.apiPreviewUrl(it).toString() } ?: run { FileBadge(name, mime, large = true); return }
+    val headers = if (sourceUri == null) api.urls.mediaHeaders(source, cloud?.profileToken) else emptyMap()
     val kind = FileRules.kind(name, mime)
     when {
         kind == "Image" && !thumbnail && Build.VERSION.SDK_INT >= 28 && (mime == "image/gif" || name.endsWith(".gif", true)) -> AnimatedImagePreview(source, sourceUri, token, cloud)

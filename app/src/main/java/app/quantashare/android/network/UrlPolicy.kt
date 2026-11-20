@@ -14,6 +14,16 @@ class UrlPolicy(origin: String, webOrigin: String = origin) {
     private fun matchesOrigin(url: HttpUrl, trusted: HttpUrl): Boolean = url.isHttps && url.host == trusted.host && url.port == trusted.port &&
         url.username.isEmpty() && url.password.isEmpty()
     fun owns(url: HttpUrl): Boolean = matchesOrigin(url, origin)
+    /** Android's native media stack follows cross-domain redirects by default.
+     * Keep preview authorization scoped even when a redirect reaches a player. */
+    fun mediaHeaders(source: String, ownerToken: String? = null): Map<String, String> {
+        require(owns(source.toHttpUrl())) { "Untrusted media source" }
+        return buildMap {
+            put("android-allow-cross-domain-redirect", "0")
+            put("Accept-Encoding", "identity")
+            ownerToken?.let { put("Authorization", "Bearer ${profileToken(it)}") }
+        }
+    }
     fun endpoint(vararg segments: String): HttpUrl = origin.newBuilder().apply {
         segments.forEach { addPathSegment(it) }
     }.build()
