@@ -25,6 +25,7 @@ import org.junit.Test
 
 class QuantaApiTest {
     private lateinit var server: MockWebServer
+    private lateinit var webServer: MockWebServer
     private lateinit var api: QuantaApi
     private lateinit var transport: OkHttpClient
     private val id = UUID.randomUUID().toString()
@@ -36,10 +37,14 @@ class QuantaApiTest {
         val serverCertificates = HandshakeCertificates.Builder().heldCertificate(cert).build()
         val clientCertificates = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
         server = MockWebServer().apply { useHttps(serverCertificates.sslSocketFactory(), false); start() }
+        webServer = MockWebServer().apply { useHttps(serverCertificates.sslSocketFactory(), false); start() }
         transport = OkHttpClient.Builder().sslSocketFactory(clientCertificates.sslSocketFactory(), clientCertificates.trustManager).build()
-        api = QuantaApi(UrlPolicy(server.url("/").toString()), transport)
+        api = QuantaApi(UrlPolicy(server.url("/").toString(), webServer.url("/").toString()), transport)
     }
-    @After fun tearDown() { server.shutdown() }
+    @After fun tearDown() {
+        try { assertEquals("Canonical web links must never receive API requests or credentials", 0, webServer.requestCount) }
+        finally { server.shutdown(); webServer.shutdown() }
+    }
     private fun reply(data: String, status: Int = 200) { server.enqueue(MockResponse().setResponseCode(status).setHeader("Content-Type", "application/json").setBody("{\"data\":$data}")) }
     private fun head(size: Long) = MockResponse().setHeader("Content-Length", size).setHeader("ETag", etag).setHeader("Accept-Ranges", "bytes")
     @Test fun persistsLinkControlsInInitializationWithoutChangingStreamingTransport() = runBlocking {
@@ -52,13 +57,15 @@ class QuantaApiTest {
     }
     @Test fun reservesAnIdempotentOneTimeSessionAndUsesItOnEveryRange() = runBlocking {
         val session = "d".repeat(43)
-        reply("{\"session_token\":\"$session\",\"download_url\":\"${api.urls.downloadUrl(token)}\",\"expires_at\":${System.currentTimeMillis() + 600000}}")
+        server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setHeader("Set-Cookie", "download=ignored; Secure; Path=/")
+            .setBody("{\"data\":{\"session_token\":\"$session\",\"download_url\":\"${api.urls.downloadUrl(token)}\",\"expires_at\":${System.currentTimeMillis() + 600000}}}"))
         assertEquals(session, api.downloadSession(token, session).session_token)
         val claim = server.takeRequest()
         assertEquals("POST", claim.method); assertEquals(session, claim.getHeader("X-Download-Session"))
         server.enqueue(head(4))
         val metadata = api.head(token, session)
-        assertEquals(session, server.takeRequest().getHeader("X-Download-Session"))
+        val headRequest = server.takeRequest()
+        assertEquals(session, headRequest.getHeader("X-Download-Session")); assertNull(headRequest.getHeader("Cookie"))
         server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", etag).setHeader("Content-Range", "bytes 0-3/4").setBody("data"))
         assertEquals("data", api.range(token, metadata, 0, 3, session).toString(Charsets.UTF_8))
         assertEquals(session, server.takeRequest().getHeader("X-Download-Session"))
@@ -74,6 +81,28 @@ class QuantaApiTest {
         server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", etag).setHeader("Content-Range", "bytes 0-3/4").setBody("data"))
         assertEquals("data", api.range(token, metadata, 0, 3, cloud = owner).toString(Charsets.UTF_8))
         assertEquals(request.path, server.takeRequest().path)
+    }
+    @Test fun firebaseAndPrivateCloudCapabilitiesStayOnApiWhileSharesRemainCanonical() = runBlocking {
+        val ownerToken = "p".repeat(43)
+        reply("""{"token":"$ownerToken","expires_at":${System.currentTimeMillis() + 600000},"profile":{"id":"$id","firebase_uid":"fixture-user","name":"Fixture","created_at":1}}""")
+        assertEquals("fixture-user", api.firebaseAuth("synthetic-firebase-id-token").profile.firebase_uid)
+        val login = server.takeRequest()
+        assertEquals("/v1/public/auth/firebase", login.path)
+        assertNull(login.getHeader("Authorization"))
+        assertEquals("synthetic-firebase-id-token", Json.parseToJsonElement(login.body.readUtf8()).jsonObject["id_token"]?.jsonPrimitive?.content)
+        val share = """{"token":"$token","url":"${api.urls.shareUrl(token)}","download_url":"${api.urls.downloadUrl(token)}"}"""
+        val file = """{"id":"$id","name":"fixture.bin","size":4,"mime":"application/octet-stream","category":"other","created_at":1,"share":$share,"download_url":"${api.urls.cloudContentUrl(id)}","preview_url":"${api.urls.cloudContentUrl(id, true)}"}"""
+        reply(file, 201)
+        assertEquals(api.urls.cloudContentUrl(id).toString(), api.saveCloud(ownerToken, id, token).download_url)
+        val save = server.takeRequest()
+        assertEquals("/v1/public/cloud/files", save.path)
+        assertEquals("Bearer $ownerToken", save.getHeader("Authorization"))
+        assertEquals(token, Json.parseToJsonElement(save.body.readUtf8()).jsonObject["upload_token"]?.jsonPrimitive?.content)
+        reply("""{"files":[$file]}""")
+        assertEquals(api.urls.shareUrl(token), api.cloud(ownerToken).files.single().share.url)
+        assertEquals("Bearer $ownerToken", server.takeRequest().getHeader("Authorization"))
+        reply("""{"files":[${file.replace(api.urls.cloudContentUrl(id).toString(), api.urls.webEndpoint("v1", "public", "cloud", "files", id, "download").toString())}]}""")
+        assertTrue(runCatching { api.cloud(ownerToken) }.exceptionOrNull() is ProtocolException)
     }
     @Test fun loadsConfigAndNeverSendsPrivateCredentials() = runBlocking {
         reply("{\"enabled\":true,\"part_size\":8388608,\"public_origin\":\"${api.urls.origin}\"}")
@@ -180,6 +209,38 @@ class QuantaApiTest {
             MockResponse().setResponseCode(206).setHeader("ETag", "\"changed\"").setHeader("Content-Range", "bytes 4-7/20").setBody("oops"),
             MockResponse().setResponseCode(206).setHeader("ETag", etag).setHeader("Content-Range", "bytes 5-8/20").setBody("oops"),
         )) { server.enqueue(response); assertTrue(runCatching { api.range(token, metadata, 4, 7) }.exceptionOrNull() is ProtocolException) }
+    }
+    @Test fun progressingDownloadOutlivesTheMetadataDeadline() = runBlocking {
+        val timed = QuantaApi(api.urls, transport, ApiTimeouts(metadataCallMillis = 100, downloadIdleMillis = 2_000))
+        val bytes = ByteArray(32 * 1024) { (it % 251).toByte() }
+        val metadata = DownloadMetadata(bytes.size.toLong(), etag, hash)
+        server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", etag)
+            .setHeader("Content-Range", "bytes 0-${bytes.lastIndex}/${bytes.size}")
+            .setBody(Buffer().write(bytes)).throttleBody(1024, 15, TimeUnit.MILLISECONDS))
+        val started = System.nanoTime()
+        assertArrayEquals(bytes, timed.range(token, metadata, 0, bytes.lastIndex.toLong()))
+        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) > 100)
+    }
+    @Test fun stalledDownloadHasAnIdleDeadlineAndRemainsRetryable() = runBlocking {
+        val timed = QuantaApi(api.urls, transport, ApiTimeouts(metadataCallMillis = 60_000, downloadIdleMillis = 200))
+        server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", etag)
+            .setHeader("Content-Range", "bytes 0-3/4").setBody("data").setBodyDelay(2, TimeUnit.SECONDS))
+        val failure = runCatching { withTimeout(3_000) { timed.range(token, DownloadMetadata(4, etag, hash), 0, 3) } }.exceptionOrNull()
+        assertTrue(failure is IOException)
+        assertFalse(failure is ProtocolException)
+        assertFalse(failure is TimeoutCancellationException)
+    }
+    @Test fun validatesRangesAcrossTwoGiBAndAtTheEndOfThreePointFiveGiB() = runBlocking {
+        val size = 3_758_096_384L
+        val metadata = DownloadMetadata(size, etag, hash)
+        for (start in listOf(2_147_483_646L, 2_147_483_648L, size - 4)) {
+            val end = start + 3
+            val bytes = ByteArray(4) { ((start + it) % 251).toByte() }
+            server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", etag)
+                .setHeader("Content-Range", "bytes $start-$end/$size").setBody(Buffer().write(bytes)))
+            assertArrayEquals(bytes, api.range(token, metadata, start, end))
+            assertEquals("bytes=$start-$end", server.takeRequest().getHeader("Range"))
+        }
     }
     @Test fun rejectsRedirectsWithoutForwardingUploadCapabilities() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://evil.test/steal"))

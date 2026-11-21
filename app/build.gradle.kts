@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.net.URI
 
 plugins {
     alias(libs.plugins.android.application)
@@ -19,6 +20,17 @@ val signingProperties = Properties().apply {
     if (localSigning.exists()) localSigning.inputStream().use { load(it) }
 }
 fun signingValue(name: String): String? = System.getenv(name) ?: signingProperties.getProperty(name)
+fun serviceOrigin(property: String, fallback: String): String {
+    val value = providers.gradleProperty(property).orElse(fallback).get()
+    val uri = try { URI(value) } catch (_: Exception) { error("$property must be a valid HTTPS origin") }
+    require(uri.scheme == "https" && uri.host != null && uri.rawUserInfo == null &&
+        uri.rawPath in listOf("", "/") && uri.rawQuery == null && uri.rawFragment == null &&
+        (uri.port == -1 || uri.port in 1..65535)) { "$property must be an HTTPS origin without credentials, paths, queries, or fragments" }
+    return value.removeSuffix("/")
+}
+fun stringLiteral(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+val apiOrigin = serviceOrigin("quantaApiOrigin", "https://tgstore.100coldice.workers.dev")
+val webOrigin = serviceOrigin("quantaWebOrigin", "https://quanta-share.100coldice.workers.dev")
 
 android {
     namespace = "app.quantashare.android"
@@ -31,7 +43,9 @@ android {
         versionName = "1.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
-        buildConfigField("String", "API_ORIGIN", "\"https://quanta-share.100coldice.workers.dev\"")
+        buildConfigField("String", "API_ORIGIN", stringLiteral(apiOrigin))
+        buildConfigField("String", "WEB_ORIGIN", stringLiteral(webOrigin))
+        manifestPlaceholders["quantaWebHost"] = URI(webOrigin).host
         if (!hasFirebaseConfiguration) {
             resValue("string", "default_web_client_id", "")
         }
@@ -105,4 +119,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.espresso)
+    androidTestImplementation(libs.mockwebserver)
+    androidTestImplementation(libs.okhttp.tls)
 }

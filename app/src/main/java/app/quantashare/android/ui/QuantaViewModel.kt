@@ -77,6 +77,9 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
                 graph.repository.cloudIdentity(null)
                 graph.repository.preferences { it.copy(displayName = "") }
             }
+            if (currentUser == null && graph.repository.state.value.preferences.saveToCloud) {
+                graph.repository.preferences { it.copy(saveToCloud = false) }
+            }
             mutable.update { it.copy(authSignedIn = currentUser != null) }
             graph.transfers.recoverQueued(); refreshService()
             if (currentUser != null) refreshCloud()
@@ -125,6 +128,7 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         val next = transform(current)
         if (next.saveToCloud && !current.saveToCloud && graph.accounts.currentUser == null) {
             openSettings(); notice("Sign in to save uploads to Cloud.")
+            return@guarded
         }
         if (next.wifiOnly != current.wifiOnly) graph.transfers.wifiOnly(next.wifiOnly)
         else graph.repository.preferences(transform)
@@ -309,6 +313,11 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         cloudCheck?.cancel()
         if (graph.accounts.currentUser == null) {
             mutable.update { it.copy(authSignedIn = false, cloud = app.quantashare.android.network.CloudListing(), cloudLoading = false, cloudError = null) }
+            // Anonymous batches also retain publication capabilities after a
+            // connection failure. The offered Refresh action must retry them.
+            cloudCheck = guarded {
+                CloudPublishing.sync(graph.repository, graph.api, refreshCloudIdentity = { graph.accounts.ensureCloudIdentity(graph.repository, graph.api) })
+            }
             return
         }
         mutable.update { it.copy(cloudLoading = true, cloudError = null) }

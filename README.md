@@ -16,7 +16,7 @@ Native file sharing and personal cloud storage, built for Android.<br />Send a l
 
 ## Built for everyday sharing
 
-Quanta Share is a native Android client for sharing original files and managing a personal Quanta Cloud library. Share without an account, or sign in with Google to keep your files available across devices. This repository contains the Android application and its build, signing, and device-test workflows.
+Quanta Share is a native Android client for sharing original files and managing a personal Quanta Cloud library. Share without an account, or sign in with Google to keep your files available across devices. This private repository contains the Android application and its build, signing, and device-test workflows. The [API](https://github.com/Pyrexus/Quanta-Share-API) and [web application](https://github.com/Pyrexus/Quanta-Share) are independently maintained repositories.
 
 | Capability | What you can do |
 | :--- | :--- |
@@ -96,6 +96,23 @@ Use **JDK 17** and **Android SDK platform 36**, or open the repository in Androi
 
 On Windows, use `gradlew.bat` in place of `./gradlew`. The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
+### API and website configuration
+
+The app sends REST, WebSocket, preview, and download requests to the API, while shared links and QR cards use the website. The defaults preserve the production service and existing links:
+
+| Setting | Default | Purpose |
+| :--- | :--- | :--- |
+| `quantaApiOrigin` | `https://tgstore.100coldice.workers.dev` | API transport and file bytes |
+| `quantaWebOrigin` | `https://quanta-share.100coldice.workers.dev` | Share links, QR cards, and Android app links |
+
+Override the settings with Gradle properties when building against another deployment:
+
+```sh
+./gradlew :app:assembleDebug -PquantaApiOrigin=https://api.example.com -PquantaWebOrigin=https://share.example.com
+```
+
+Both values must be HTTPS origins without credentials, paths, queries, or fragments. The API's `PUBLIC_ORIGIN` must equal the website origin. Public metadata may advertise website links, but Android reconstructs file requests on its configured API origin; account and upload credentials stay scoped to that origin. See [API integration](docs/API.md) for one-time session and capability behavior.
+
 | Documentation | Purpose |
 | :--- | :--- |
 | [Build and signing](docs/BUILD.md) | Local builds, CI artifacts, signing identity, and release publishing |
@@ -116,7 +133,7 @@ Download verification checks integrity and application identity; it does not det
 
 Use **Profile → Support & report misuse** for service support, or [Issues](https://github.com/Pyrexus/Quanta-Share-Android/issues) for reproducible application bugs and focused proposals. Contributors with source access should follow the existing Kotlin conventions and include relevant unit or device validation.
 
-Looking for the server or web interface? Visit the [Quanta Share repository](https://github.com/Pyrexus/Quanta-Share). Public downloads remain available through [Quanta Share Releases](https://github.com/Pyrexus/Quanta-Share-Releases).
+Looking for the server or web interface? Visit the private [Quanta Share API](https://github.com/Pyrexus/Quanta-Share-API) and [Quanta Share web](https://github.com/Pyrexus/Quanta-Share) repositories. Public downloads remain available through [Quanta Share Releases](https://github.com/Pyrexus/Quanta-Share-Releases).
 
 ---
 

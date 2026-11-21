@@ -11,7 +11,6 @@ import app.quantashare.android.network.DownloadMetadata
 import app.quantashare.android.network.ProtocolException
 import app.quantashare.android.network.QuantaApi
 import app.quantashare.android.network.UploadState
-import app.quantashare.android.network.replaySafe
 import app.quantashare.android.network.recoverTransfer
 import app.quantashare.android.security.EncryptedFileCache
 import app.quantashare.android.util.DOWNLOAD_RANGE_BYTES
@@ -318,7 +317,7 @@ class TransferEngine(
             val message = if (error is ApiException && error.code == "PART_BUSY")
                 "The server is reconnecting this upload. Continuing automatically…"
             else "Connection interrupted. Retrying automatically in ${seconds}s…"
-            change(id, epoch, notify) { it.copy(error = message, errorCode = "UPLOAD_RETRY") }
+            change(id, epoch, notify) { it.copy(error = message, errorCode = if (it.kind == TransferKind.UPLOAD) "UPLOAD_RETRY" else "DOWNLOAD_RETRY") }
         },
     ) { retrying ->
         row(id, epoch)
@@ -351,10 +350,10 @@ class TransferEngine(
                     secret.fill(0)
                     item = change(id, epoch, notify) { it.copy(downloadSession = proposed) }
                 }
-                val session = replaySafe { api.downloadSession(token, checkNotNull(item.downloadSession)) }
+                val session = recover(id, epoch, notify) { api.downloadSession(token, checkNotNull(item.downloadSession)) }
                 item = change(id, epoch, notify) { it.copy(downloadSession = session.session_token, downloadSessionExpiresAt = session.expires_at) }
             }
-            val metadata = replaySafe { api.head(token, item.downloadSession, cloudAccess()) }
+            val metadata = recover(id, epoch, notify) { api.head(token, item.downloadSession, cloudAccess()) }
             if (item.size >= 0 && metadata.size != item.size || item.etag != null && metadata.etag != item.etag) throw TransferFailure("FILE_CHANGED", "The file changed. Remove this download and start it again.")
             item = change(id, epoch, notify) { it.copy(size = metadata.size, etag = metadata.etag, sha256 = metadata.sha256) }
             if (metadata.size - item.cachedBytes > cache.usableSpace() - 3L * ENCRYPTED_RECORD_BYTES) throw TransferFailure("STORAGE_FULL", "Not enough space for a verified download. Free device storage, then resume.")
@@ -364,7 +363,7 @@ class TransferEngine(
             if (item.cachedBytes < metadata.size) coroutineScope {
                 fun fetch(start: Long): Deferred<ByteArray> = async {
                     val end = minOf(start + DOWNLOAD_RANGE_BYTES - 1, metadata.size - 1)
-                    replaySafe { row(id, epoch); api.range(token, metadata, start, end, item.downloadSession, cloudAccess()) { progress(id, epoch, start + it) } }
+                    recover(id, epoch, notify) { api.range(token, metadata, start, end, item.downloadSession, cloudAccess()) { progress(id, epoch, start + it) } }
                 }
                 var pending: Deferred<ByteArray>? = fetch(item.cachedBytes)
                 try {
@@ -381,7 +380,7 @@ class TransferEngine(
                             row(id, epoch)
                             index = cache.append(id, bytes, index); digest.update(bytes)
                             progress(id, epoch, end + 1)
-                            item = change(id, epoch, notify) { it.copy(cachedBytes = end + 1, progressBytes = maxOf(it.progressBytes, end + 1)) }
+                            item = change(id, epoch, notify) { it.copy(cachedBytes = end + 1, progressBytes = maxOf(it.progressBytes, end + 1), error = null, errorCode = null) }
                         } finally { bytes.fill(0) }
                     }
                 } finally {

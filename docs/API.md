@@ -1,6 +1,14 @@
 # Public API used by the app
 
-The base origin is configured at build time. Users cannot change it in the app. Native requests use HTTPS without cookies or owner/application keys.
+The app sends API requests to `https://tgstore.100coldice.workers.dev` and uses `https://quanta-share.100coldice.workers.dev` for canonical share links and website pages. These are independent origins configured at build time. Users cannot change them in the app. Native requests use HTTPS and upload or Cloud capabilities, without cookies or owner/application keys.
+
+`BuildConfig.API_ORIGIN` controls REST, upload WebSockets, public bytes/previews, and private Cloud content. `BuildConfig.WEB_ORIGIN` controls share/collection URLs, QR cards, incoming-link normalization, website navigation, and the app-link host. The API's `PUBLIC_ORIGIN` must match the client's web origin. Both build settings accept an HTTPS origin without credentials, paths, queries, or fragments:
+
+```powershell
+gradlew.bat :app:assembleDebug -PquantaApiOrigin=https://tgstore.100coldice.workers.dev -PquantaWebOrigin=https://quanta-share.100coldice.workers.dev
+```
+
+To use the compatible website gateway, set both properties to the website origin. Existing `tgstore` share and collection links normalize to the canonical website when using the official deployment. A link never chooses the API server; content requests are reconstructed from the validated capability on the configured API origin.
 
 | Operation | Endpoint | Authorization |
 | --- | --- | --- |
@@ -39,11 +47,11 @@ Completion can return `202` with `state: "finalizing"` and `retry_after`. The ap
 
 Upload integrity is recorded while bytes arrive. Quanta Cloud stores files up to 2 GB as one native object and splits larger files at the storage boundary. Internal packets and recovery checkpoints do not create separate final storage objects. Existing downloads keep their original compatible range format.
 
-Initialization may include the private `profile_token` and an `anonymous` flag. Display names come from the verified Google account profile. A collection contains up to 100 completed upload capabilities and a UUID `request_id` for idempotent publication. New shared links always use eight case-sensitive alphanumeric characters; legacy 43- and 22-character capabilities remain accepted. Preview and download URLs are validated against the configured HTTPS origin.
+Initialization may include the private `profile_token` and an `anonymous` flag. Display names come from the verified Google account profile. A collection contains up to 100 completed upload capabilities and a UUID `request_id` for idempotent publication. New shared links always use eight case-sensitive alphanumeric characters; legacy 43- and 22-character capabilities remain accepted. Public preview and download metadata uses the canonical web origin; private Cloud content URLs are validated against the API origin. Actual content transfer stays on the API origin.
 
 Initialization also accepts `expires_in` (60–31,536,000 seconds; omitted for no expiry) and `one_time` (boolean). Expiry starts at publication. Share metadata includes `expires_at` (epoch milliseconds or null) and `one_time`. A batch applies the selected limits separately to each member. Public previews are disabled for one-time links, and metadata/HEAD requests do not consume a download.
 
-Before a one-time download, Android generates a random 32-byte base64url session token and saves it in the encrypted transfer record. It posts that token in `X-Download-Session` to reserve the link, then sends the same header on every HEAD/range request. Reservation is idempotent for that token, including after a lost response. The returned `expires_at` limits resume to 24 hours or the share's earlier expiry. A different recipient cannot acquire the used link. Private Cloud reads instead use the owner's authenticated endpoints and do not consume public links.
+Before a one-time download, Android generates a random 32-byte base64url session token and saves it in the encrypted transfer record. It posts that token in `X-Download-Session` to reserve the link, then sends the same header on every HEAD/range request. These requests all use the API origin, including when the returned outward download URL belongs to the website. The client explicitly disables its cookie jar; cross-origin browser cookies are unnecessary. Reservation is idempotent for that token, including after a lost response. The returned `expires_at` limits resume to 24 hours or the share's earlier expiry. A different recipient cannot acquire the used link. Private Cloud reads instead use the owner's authenticated endpoints and do not consume public links.
 
 Cloud metadata, folders, display names, file associations, usage statistics, collection membership, and short aliases are retained on Quanta Cloud servers. `POST /v1/public/auth/firebase` sends `{id_token, legacy_token?}` and returns `{token, expires_at, profile}` with expiry in milliseconds. Firebase restores login state; the encrypted vault retains the expiring cloud session and offline transfer history. The app refreshes the session near expiry. A valid legacy capability can migrate its library during verified Google sign-in; account changes retain explicit upload ownership. Cloud listing supports `sort=latest|oldest|biggest|smallest`, including pagination. Removing a cloud entry removes its library association; it does not revoke existing share links.
 

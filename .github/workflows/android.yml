@@ -10,7 +10,7 @@ on:
         default: false
         type: boolean
       live_mib:
-        description: Synthetic transfer size in MiB (1-256)
+        description: Synthetic transfer size in MiB (1-4096; 3584 tests 3.5 GiB)
         required: false
         default: '64'
         type: string
@@ -98,7 +98,7 @@ jobs:
         run: rm -f "$GITHUB_WORKSPACE/.signing/quanta-share-release.p12" "$GITHUB_WORKSPACE/.signing/signing.properties"
   device:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: ${{ inputs.live_api && 300 || 40 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
@@ -125,6 +125,8 @@ jobs:
           # These preinstalled hosted-runner SDKs are unused by this Android job.
           sudo rm -rf /usr/share/dotnet /opt/ghc
           df -h "$HOME"
+      - name: Verify emulator readiness conditions
+        run: bash scripts/device-readiness.test.sh
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -142,7 +144,7 @@ jobs:
           profile: pixel_6
           ram-size: 2048M
           heap-size: 256M
-          disk-size: 2048M
+          disk-size: ${{ inputs.live_api && '16384M' || '2048M' }}
           disable-animations: true
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -camera-front none
           script: bash scripts/device-verification.sh

@@ -11,9 +11,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -33,6 +35,7 @@ import org.junit.Test
 
 class UploadSocketTransportTest {
     private lateinit var server: MockWebServer
+    private lateinit var webServer: MockWebServer
     private lateinit var transport: OkHttpClient
     private lateinit var api: QuantaApi
     private val id = UUID.randomUUID().toString()
@@ -43,10 +46,14 @@ class UploadSocketTransportTest {
         val serverTls = HandshakeCertificates.Builder().heldCertificate(cert).build()
         val clientTls = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
         server = MockWebServer().apply { useHttps(serverTls.sslSocketFactory(), false); start() }
+        webServer = MockWebServer().apply { useHttps(serverTls.sslSocketFactory(), false); start() }
         transport = OkHttpClient.Builder().sslSocketFactory(clientTls.sslSocketFactory(), clientTls.trustManager).build()
-        api = QuantaApi(UrlPolicy(server.url("/").toString()), transport)
+        api = QuantaApi(UrlPolicy(server.url("/").toString(), webServer.url("/").toString()), transport)
     }
-    @After fun tearDown() { server.shutdown() }
+    @After fun tearDown() {
+        try { assertEquals("Upload connections must stay on the API origin", 0, webServer.requestCount) }
+        finally { server.shutdown(); webServer.shutdown() }
+    }
     private fun ready(size: Long, offset: Long = 0) = """{"type":"ready","offset":$offset,"size":$size,"part_size":$partSize,"window_bytes":${2 * partSize},"frame_bytes":262144}"""
     private fun upgrade(listener: WebSocketListener) { server.enqueue(MockResponse().withWebSocketUpgrade(listener).setHeader("Sec-WebSocket-Protocol", "quanta-upload-v1")) }
 
@@ -75,6 +82,7 @@ class UploadSocketTransportTest {
         assertEquals("/v1/public/uploads/$id/stream", request.path)
         assertEquals("quanta-upload-v1, bearer.$token", request.getHeader("Sec-WebSocket-Protocol"))
         assertNull(request.getHeader("Authorization")); assertFalse(request.path.orEmpty().contains(token)); assertEquals(1, server.requestCount)
+        assertEquals(api.urls.origin.toString().removeSuffix("/"), request.getHeader("Origin"))
     }
 
     @Test fun resumesAtServerCheckpointWithTheSameUploadCapability() = runBlocking {
@@ -192,13 +200,19 @@ class UploadSocketTransportTest {
         override fun close() { synchronized(lock) { closed.set(true); lock.notifyAll() } }
     }
 
-    @Test(timeout = 5000) fun cancellationClosesAProviderThatIgnoresThreadInterruption() = runBlocking {
+    @Test(timeout = 15000) fun cancellationClosesAProviderThatIgnoresThreadInterruption() = runBlocking {
         val input = CloseReleasedInput()
         upgrade(object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send(ready(1)) }
         })
-        val error = runCatching { withTimeout(1000) { api.streamUpload(id, token, 1, partSize, { input }, {}, {}) } }.exceptionOrNull()
-        assertTrue(error is TimeoutCancellationException); assertTrue(input.started.get()); assertTrue(input.closed.get())
+        val transfer = launch { api.streamUpload(id, token, 1, partSize, { input }, {}, {}) }
+        try {
+            // Begin the cancellation test after the provider is actually blocked.
+            // Slow TLS setup on a busy runner must not stand in for this condition.
+            assertTrue("The upload must reach its source reader", withContext(Dispatchers.IO) { input.readingStarted.await(10, TimeUnit.SECONDS) })
+            withTimeout(2000) { transfer.cancelAndJoin() }
+            assertTrue(transfer.isCancelled); assertTrue(input.started.get()); assertTrue(input.closed.get())
+        } finally { transfer.cancelAndJoin() }
     }
 
     @Test(timeout = 5000) fun serverFailureClosesBlockedProviderAndKeepsTheStorageErrorCode() = runBlocking {

@@ -11,4 +11,5 @@ local.properties
 *.log
 captures/
 /.qa/
+/.tmp/
 **/google-services.json

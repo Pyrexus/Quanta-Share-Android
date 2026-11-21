@@ -13,6 +13,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val pending: Boolean get() = running || this == QUEUED || this == CANCELLING
 }
 @Serializable enum class AppTheme { SYSTEM, LIGHT, OLED }
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable data class Preferences(
     val theme: AppTheme = AppTheme.SYSTEM,
     val protectScreens: Boolean = false,
@@ -22,7 +23,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val batchUpload: Boolean = true,
     val shortUrls: Boolean = true,
     val shareWithName: Boolean = false,
-    val saveToCloud: Boolean = true,
+    @EncodeDefault val saveToCloud: Boolean = false,
     val displayName: String = "",
     val cloudView: String = "grid",
     val shareExpiresIn: Long? = null,
@@ -80,7 +81,8 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val sampleBytes: Long = 0,
 )
 @Serializable data class CloudIdentity(val token: String, val id: String, val name: String = "", val firebaseUid: String? = null, val photoUrl: String? = null, val expiresAt: Long = 0)
-@Serializable data class AppState(val preferences: Preferences = Preferences(), val records: List<TransferRecord> = emptyList(), val cloudIdentity: CloudIdentity? = null, val legacyCloudToken: String? = null)
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable data class AppState(@EncodeDefault val preferences: Preferences = Preferences(), val records: List<TransferRecord> = emptyList(), val cloudIdentity: CloudIdentity? = null, val legacyCloudToken: String? = null)
 
 data class SelectedFile(val uri: String, val name: String, val size: Long, val mime: String)
 data class ServiceStatus(val available: Boolean? = null, val checking: Boolean = true, val message: String? = null)

@@ -37,7 +37,7 @@ class AppGraph(application: Application) {
     private val vault = VaultCipher { key.get() }
     val repository = TransferRepository(application.noBackupFilesDir.resolve("vault"), vault, scope)
     val cache = EncryptedFileCache(application.noBackupFilesDir.resolve("transfers"), vault)
-    val api = QuantaApi(UrlPolicy(BuildConfig.API_ORIGIN))
+    val api = QuantaApi(UrlPolicy(BuildConfig.API_ORIGIN, BuildConfig.WEB_ORIGIN))
     val accounts = GoogleAccountManager(application)
     val content = AndroidContentAccess(application.contentResolver)
     val engine = TransferEngine(repository, cache, api, content, refreshCloudIdentity = { accounts.ensureCloudIdentity(repository, api) })

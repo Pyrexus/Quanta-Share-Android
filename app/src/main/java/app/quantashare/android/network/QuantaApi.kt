@@ -25,6 +25,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionSpec
+import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -96,8 +97,8 @@ fun friendlyError(code: String, status: Int = 0): String = when {
 }
 
 data class ApiTimeouts(val metadataCallMillis: Long = 120_000, val uploadIdleMillis: Long = 30_000, val uploadReceiptMillis: Long = 120_000,
-    val streamHandshakeMillis: Long = 30_000, val streamProgressMillis: Long = 300_000) {
-    init { require(metadataCallMillis > 0 && uploadIdleMillis > 0 && uploadReceiptMillis > 0 && streamHandshakeMillis > 0 && streamProgressMillis > 0) }
+    val streamHandshakeMillis: Long = 30_000, val streamProgressMillis: Long = 300_000, val downloadIdleMillis: Long = 90_000) {
+    init { require(metadataCallMillis > 0 && uploadIdleMillis > 0 && uploadReceiptMillis > 0 && streamHandshakeMillis > 0 && streamProgressMillis > 0 && downloadIdleMillis > 0) }
 }
 
 /** Fixed-origin HTTPS only. No cookies, logging, redirects, or application/admin keys. */
@@ -105,6 +106,7 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
     private val json = Json { ignoreUnknownKeys = true }
     private val client = (client ?: OkHttpClient()).newBuilder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+        .cookieJar(CookieJar.NO_COOKIES)
         .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
         .connectTimeout(20, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(90, TimeUnit.SECONDS).callTimeout(timeouts.metadataCallMillis, TimeUnit.MILLISECONDS)
@@ -120,6 +122,11 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
         .callTimeout(0, TimeUnit.MILLISECONDS)
         .writeTimeout(timeouts.uploadIdleMillis, TimeUnit.MILLISECONDS).readTimeout(timeouts.uploadReceiptMillis, TimeUnit.MILLISECONDS)
         .pingInterval(20, TimeUnit.SECONDS).build()
+    // Size-bounded downloads may make steady progress for longer than a metadata
+    // request. Bound the time between incoming bytes, not the whole response.
+    private val downloadClient = this.client.newBuilder()
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(timeouts.downloadIdleMillis, TimeUnit.MILLISECONDS).build()
     private val mediaJson = "application/json; charset=utf-8".toMediaType()
     private fun request(vararg segments: String): Request.Builder = Request.Builder()
         .url(urls.endpoint(*segments)).header("Accept", "application/json").header("Accept-Encoding", "identity")
@@ -295,22 +302,22 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
             .addQueryParameter("sort", sort)
         folderId?.let { url.addQueryParameter("folder_id", it) }; cursor?.let { url.addQueryParameter("cursor", it) }
         return execute(profileRequest(token, "cloud").url(url.build()).build()) { decode<CloudListing>(it).also { listing ->
-            listing.files.forEach { file -> validateShare(file.share); if (file.size !in 0..MAX_SAFE_BYTES) throw ProtocolException() }
+            listing.files.forEach(::validateCloudFile)
         } }
     }
     @Serializable private data class SaveCloudFile(val upload_id: String, val upload_token: String, val folder_id: String? = null)
     suspend fun saveCloud(token: String, uploadId: String, uploadToken: String, folderId: String? = null): CloudFile = execute(profileRequest(token, "cloud", "files")
-        .post(json.encodeToString(SaveCloudFile(urls.uploadId(uploadId), urls.profileToken(uploadToken), folderId)).toRequestBody(mediaJson)).build()) { decode<CloudFile>(it).also { file -> validateShare(file.share) } }
+        .post(json.encodeToString(SaveCloudFile(urls.uploadId(uploadId), urls.profileToken(uploadToken), folderId)).toRequestBody(mediaJson)).build()) { decode<CloudFile>(it).also(::validateCloudFile) }
     @Serializable private data class NewFolder(val name: String, val parent_id: String? = null)
     suspend fun createFolder(token: String, name: String, parentId: String? = null): CloudFolder = execute(profileRequest(token, "cloud", "folders")
         .post(json.encodeToString(NewFolder(name.trim().take(120), parentId)).toRequestBody(mediaJson)).build()) { decode<CloudFolder>(it) }
     suspend fun removeCloud(token: String, id: String) { execute(profileRequest(token, "cloud", "files", id).delete().build()) { Unit } }
     @Serializable private data class CloudUpdate(val name: String? = null, val folder_id: String? = null)
     suspend fun renameCloud(token: String, id: String, name: String): CloudFile = execute(profileRequest(token, "cloud", "files", id)
-        .patch(json.encodeToString(CloudUpdate(name = FileRules.name(name))).toRequestBody(mediaJson)).build()) { decode<CloudFile>(it) }
+        .patch(json.encodeToString(CloudUpdate(name = FileRules.name(name))).toRequestBody(mediaJson)).build()) { decode<CloudFile>(it).also(::validateCloudFile) }
     suspend fun moveCloud(token: String, id: String, folderId: String?): CloudFile {
         val body = kotlinx.serialization.json.buildJsonObject { put("folder_id", folderId?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull) }
-        return execute(profileRequest(token, "cloud", "files", id).patch(body.toString().toRequestBody(mediaJson)).build()) { decode<CloudFile>(it) }
+        return execute(profileRequest(token, "cloud", "files", id).patch(body.toString().toRequestBody(mediaJson)).build()) { decode<CloudFile>(it).also(::validateCloudFile) }
     }
     @Serializable private data class NewCollection(val files: List<UploadCapability>, val name: String, val anonymous: Boolean, val request_id: String)
     suspend fun createCollection(token: String, files: List<UploadCapability>, name: String, anonymous: Boolean, requestId: String): SharedCollection = execute(profileRequest(token, "collections")
@@ -319,6 +326,12 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
     private fun validateShare(share: RemoteShare) {
         if (urls.parseShare(share.url) != share.token || share.download_url != urls.downloadUrl(share.token).toString() ||
             share.short_url?.let { urls.parseShare(it) == null } == true || share.preview_url?.let { it != urls.previewUrl(share.token).toString() } == true) throw ProtocolException()
+    }
+    private fun validateCloudFile(file: CloudFile) {
+        validateShare(file.share)
+        if (runCatching { urls.uploadId(file.id) }.isFailure || file.size !in 0..MAX_SAFE_BYTES ||
+            file.download_url?.let { it != urls.cloudContentUrl(file.id).toString() } == true ||
+            file.preview_url?.let { it != urls.cloudContentUrl(file.id, preview = true).toString() } == true) throw ProtocolException()
     }
     private fun validateCollection(value: SharedCollection) {
         if (urls.parseCollection(value.url) != value.token || value.short_url?.let { urls.parseCollection(it) == null } == true) throw ProtocolException()
@@ -329,13 +342,12 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
             if (file.size !in 0..MAX_SAFE_BYTES || file.download_url != urls.downloadUrl(token).toString()) throw ProtocolException()
         }
     }
-    fun cloudPreviewUrl(fileId: String): String = urls.endpoint("v1", "public", "cloud", "files", urls.uploadId(fileId), "preview").toString()
+    fun cloudPreviewUrl(fileId: String): String = urls.cloudContentUrl(fileId, preview = true).toString()
     private fun downloadRequest(token: String, sessionToken: String? = null, cloud: CloudAccess? = null, preview: Boolean = false): Request.Builder {
-        val suffix = if (preview) "preview" else "download"
         val builder = Request.Builder().header("Accept-Encoding", "identity")
-        if (cloud != null) builder.url(urls.endpoint("v1", "public", "cloud", "files", urls.uploadId(cloud.fileId), suffix)).header("Authorization", "Bearer ${urls.profileToken(cloud.profileToken)}")
+        if (cloud != null) builder.url(urls.cloudContentUrl(cloud.fileId, preview)).header("Authorization", "Bearer ${urls.profileToken(cloud.profileToken)}")
         else {
-            builder.url(if (preview) urls.previewUrl(token) else urls.downloadUrl(token))
+            builder.url(if (preview) urls.apiPreviewUrl(token) else urls.apiDownloadUrl(token))
             sessionToken?.let { builder.header("X-Download-Session", urls.profileToken(it)) }
         }
         return builder
@@ -347,7 +359,7 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
             try { urls.profileToken(session.session_token) } catch (_: IllegalArgumentException) { throw ProtocolException() }
         }
     }
-    suspend fun previewBytes(token: String, maximum: Int = 32 * 1024 * 1024, cloud: CloudAccess? = null): ByteArray = execute(downloadRequest(token, cloud = cloud, preview = true).build()) { response ->
+    suspend fun previewBytes(token: String, maximum: Int = 32 * 1024 * 1024, cloud: CloudAccess? = null): ByteArray = execute(downloadRequest(token, cloud = cloud, preview = true).build(), downloadClient) { response ->
         val body = response.body ?: throw ProtocolException()
         if (body.contentLength() > maximum) throw ProtocolException("Download this file to open the full preview.")
         val output = ByteArrayOutputStream()
@@ -364,7 +376,7 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
             output.toByteArray()
         } finally { buffer.fill(0) }
     }
-    suspend fun previewFile(token: String, destination: java.io.File, maximum: Long = 512L * 1024 * 1024, cloud: CloudAccess? = null) = execute(downloadRequest(token, cloud = cloud, preview = true).build()) { response ->
+    suspend fun previewFile(token: String, destination: java.io.File, maximum: Long = 512L * 1024 * 1024, cloud: CloudAccess? = null) = execute(downloadRequest(token, cloud = cloud, preview = true).build(), downloadClient) { response ->
         val body = response.body ?: throw ProtocolException()
         if (body.contentLength() > maximum) throw ProtocolException("Download this PDF to view it.")
         val buffer = ByteArray(64 * 1024)
@@ -391,7 +403,7 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
         require(start >= 0 && end >= start && end < metadata.size && end - start < 8L * 1024 * 1024)
         val request = downloadRequest(token, sessionToken, cloud).header("Range", "bytes=$start-$end")
             .header("If-Range", metadata.etag).header("Accept-Encoding", "identity").build()
-        return execute(request) { response ->
+        return execute(request, downloadClient) { response ->
             val length = end - start + 1
             // Streaming HTTP responses may omit Content-Length. Content-Range plus the
             // bounded read below still verifies the exact number of delivered bytes.
