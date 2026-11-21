@@ -1,6 +1,6 @@
 # Public API used by the app
 
-The base origin is configured at build time. Users cannot change it in the app. Native requests use HTTPS without cookies or owner/application keys.
+The API origin is configured at build time as `https://qdrive.100coldice.workers.dev`. Public website and share URLs remain on `https://quanta-share.100coldice.workers.dev`. Users cannot change these origins in the app. Native requests use HTTPS without cookies or owner/application keys.
 
 | Operation | Endpoint | Authorization |
 | --- | --- | --- |

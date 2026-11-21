@@ -237,9 +237,9 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     fun openReceive(input: String = "") {
         inspection?.cancel()
         pendingUploads = null
-        val normalized = graph.api.urls.normalizeIncomingShare(input) ?: input.take(2048)
+        val normalized = graph.api.webUrls.normalizeIncomingShare(input) ?: input.take(2048)
         mutable.update { it.copy(receive = ReceiveState(open = true, input = normalized), incomingFiles = emptyList(), duplicateUpload = null) }
-        if (graph.api.urls.isShareLink(normalized)) inspectLink()
+        if (graph.api.webUrls.isShareLink(normalized)) inspectLink()
     }
     fun editReceive(input: String) {
         inspection?.cancel()
@@ -247,9 +247,9 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
     }
     fun inspectLink() {
         inspection?.cancel()
-        val normalized = graph.api.urls.normalizeIncomingShare(mutable.value.receive.input)
-        val collectionToken = normalized?.let(graph.api.urls::parseCollection)
-        val token = collectionToken ?: normalized?.let(graph.api.urls::parseShare)
+        val normalized = graph.api.webUrls.normalizeIncomingShare(mutable.value.receive.input)
+        val collectionToken = normalized?.let(graph.api.webUrls::parseCollection)
+        val token = collectionToken ?: normalized?.let(graph.api.webUrls::parseShare)
         if (token == null) { mutable.update { it.copy(receive = it.receive.copy(error = "Use a full Quanta Share link. Other links can’t be opened here.")) }; return }
         mutable.update { it.copy(receive = it.receive.copy(input = normalized.orEmpty(), loading = true, error = null, file = null, collection = null)) }
         inspection = viewModelScope.launch {

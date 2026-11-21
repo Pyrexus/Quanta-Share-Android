@@ -31,7 +31,8 @@ android {
         versionName = "1.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
-        buildConfigField("String", "API_ORIGIN", "\"https://quanta-share.100coldice.workers.dev\"")
+        buildConfigField("String", "API_ORIGIN", "\"https://qdrive.100coldice.workers.dev\"")
+        buildConfigField("String", "WEB_ORIGIN", "\"https://quanta-share.100coldice.workers.dev\"")
         if (!hasFirebaseConfiguration) {
             resValue("string", "default_web_client_id", "")
         }

@@ -81,7 +81,7 @@ class TransferCoordinator(
             repository.awaitLoaded()
             TransferRecord(UUID.randomUUID().toString(), nextJobId(repository.state.value.records.map { it.jobId }.toSet()), TransferKind.DOWNLOAD,
                 FileRules.name(file.name), FileRules.mime(file.mime), file.size, destinationUri = destination,
-                shareToken = token, shareUrl = api.urls.shareUrl(token), oneTimeShare = file.one_time, shareExpiresAt = file.expires_at,
+                shareToken = token, shareUrl = api.webUrls.shareUrl(token), oneTimeShare = file.one_time, shareExpiresAt = file.expires_at,
                 privateCloudFileId = file.cloud_file_id, cloudProfileId = if (file.cloud_file_id != null) repository.state.value.cloudIdentity?.id else null).also { repository.add(listOf(it)) }
         }
         schedule(record)

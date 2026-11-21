@@ -101,7 +101,7 @@ data class ApiTimeouts(val metadataCallMillis: Long = 120_000, val uploadIdleMil
 }
 
 /** Fixed-origin HTTPS only. No cookies, logging, redirects, or application/admin keys. */
-class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val timeouts: ApiTimeouts = ApiTimeouts()) {
+class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val timeouts: ApiTimeouts = ApiTimeouts(), val webUrls: UrlPolicy = urls) {
     private val json = Json { ignoreUnknownKeys = true }
     private val client = (client ?: OkHttpClient()).newBuilder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
@@ -269,8 +269,8 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
                 val value = decode<PublishedFile>(response)
                 validateShare(value.share)
                 if (value.file.sha256?.let { !Regex("[a-f0-9]{64}").matches(it) } == true) throw ProtocolException()
-                if (value.file.size !in 0..MAX_SAFE_BYTES || urls.parseShare(value.share.url) != value.share.token ||
-                    value.share.download_url != urls.downloadUrl(value.share.token).toString()) throw ProtocolException()
+                if (value.file.size !in 0..MAX_SAFE_BYTES || webUrls.parseShare(value.share.url) != value.share.token ||
+                    value.share.download_url != webUrls.downloadUrl(value.share.token).toString()) throw ProtocolException()
                 Completion.Published(value)
             }
         }
@@ -317,16 +317,16 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
         .post(json.encodeToString(NewCollection(files, name, anonymous, requestId)).toRequestBody(mediaJson)).build()) { decode<SharedCollection>(it).also(::validateCollection) }
     suspend fun collection(token: String): SharedCollection = execute(request("v1", "public", "collections", urls.token(token)).build()) { decode<SharedCollection>(it).also(::validateCollection) }
     private fun validateShare(share: RemoteShare) {
-        if (urls.parseShare(share.url) != share.token || share.download_url != urls.downloadUrl(share.token).toString() ||
-            share.short_url?.let { urls.parseShare(it) == null } == true || share.preview_url?.let { it != urls.previewUrl(share.token).toString() } == true) throw ProtocolException()
+        if (webUrls.parseShare(share.url) != share.token || share.download_url != webUrls.downloadUrl(share.token).toString() ||
+            share.short_url?.let { webUrls.parseShare(it) == null } == true || share.preview_url?.let { it != webUrls.previewUrl(share.token).toString() } == true) throw ProtocolException()
     }
     private fun validateCollection(value: SharedCollection) {
-        if (urls.parseCollection(value.url) != value.token || value.short_url?.let { urls.parseCollection(it) == null } == true) throw ProtocolException()
+        if (webUrls.parseCollection(value.url) != value.token || value.short_url?.let { webUrls.parseCollection(it) == null } == true) throw ProtocolException()
         value.files.forEach { validateShare(it.share) }
     }
     suspend fun share(token: String): SharedFile = execute(request("v1", "public", "shares", urls.token(token)).build()) {
         decode<SharedFile>(it).also { file ->
-            if (file.size !in 0..MAX_SAFE_BYTES || file.download_url != urls.downloadUrl(token).toString()) throw ProtocolException()
+            if (file.size !in 0..MAX_SAFE_BYTES || file.download_url != webUrls.downloadUrl(token).toString()) throw ProtocolException()
         }
     }
     fun cloudPreviewUrl(fileId: String): String = urls.endpoint("v1", "public", "cloud", "files", urls.uploadId(fileId), "preview").toString()
@@ -343,7 +343,7 @@ class QuantaApi(val urls: UrlPolicy, client: OkHttpClient? = null, private val t
     suspend fun downloadSession(token: String, proposedSession: String): DownloadSession = execute(request("v1", "public", "shares", urls.token(token), "download-session")
         .header("X-Download-Session", urls.profileToken(proposedSession)).post("{}".toRequestBody(mediaJson)).build()) {
         decode<DownloadSession>(it).also { session ->
-            if (session.session_token != proposedSession || session.download_url != urls.downloadUrl(token).toString() || session.expires_at <= System.currentTimeMillis()) throw ProtocolException()
+            if (session.session_token != proposedSession || session.download_url != webUrls.downloadUrl(token).toString() || session.expires_at <= System.currentTimeMillis()) throw ProtocolException()
             try { urls.profileToken(session.session_token) } catch (_: IllegalArgumentException) { throw ProtocolException() }
         }
     }

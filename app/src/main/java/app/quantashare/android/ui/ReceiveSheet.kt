@@ -59,7 +59,7 @@ import kotlinx.coroutines.launch
     var scanError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val urls = remember { UrlPolicy(BuildConfig.API_ORIGIN) }
+    val urls = remember { UrlPolicy(BuildConfig.WEB_ORIGIN) }
     val pickQr = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             scanning = true; scanError = null

@@ -200,7 +200,7 @@ class MainActivity : FragmentActivity() {
         resolveDuplicates = model::resolveDuplicates, dismissDuplicates = model::dismissDuplicates,
         saveElsewhere = { record -> lifecycleScope.launch { try { model.prepareSave(PendingSave(recordId = record.id)); requestPicker("save") } catch (_: Exception) { model.notice("Choose a save location again.") } } },
         copy = ::copyPrivate, share = ::sharePrivate, openFile = ::openSavedFile,
-        docs = { kind -> if (kind in setOf("docs", "developers")) openExternal(Intent(Intent.ACTION_VIEW, Uri.parse(model.graph.api.urls.endpoint(kind).toString()))) },
+        docs = { kind -> if (kind in setOf("docs", "developers")) openExternal(Intent(Intent.ACTION_VIEW, Uri.parse(model.graph.api.webUrls.endpoint(kind).toString()))) },
         report = ::report,
         refreshCloud = model::refreshCloud, browseCloud = model::browseCloud, createFolder = { model.createFolder(it) },
         renameCloud = { id, name -> model.renameCloud(id, name) }, removeCloud = { model.removeCloud(it) },
@@ -213,7 +213,7 @@ class MainActivity : FragmentActivity() {
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(clip); model.notice("Recovery key copied. Keep it private.")
             }
         },
-        saveQr = { url -> if (safeToInteract() && model.graph.api.urls.isShareLink(url)) { pendingQrUrl = url; qrPicker.launch("Quanta-Share-QR.png") } },
+        saveQr = { url -> if (safeToInteract() && model.graph.api.webUrls.isShareLink(url)) { pendingQrUrl = url; qrPicker.launch("Quanta-Share-QR.png") } },
         signIn = { if (safeToInteract()) model.signIn(this) }, signOut = { if (safeToInteract()) model.signOut(this) }, openSettings = model::openSettings,
         sortCloud = model::sortCloud,
         checkUpdate = { model.checkUpdate() }, downloadUpdate = { model.downloadUpdate() },
@@ -249,7 +249,7 @@ class MainActivity : FragmentActivity() {
             .putExtra(Intent.EXTRA_TITLE, FileRules.name(name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), save = true)
     }
     private fun copyPrivate(value: String) {
-        if (!safeToInteract() || !model.graph.api.urls.isShareLink(value)) return
+        if (!safeToInteract() || !model.graph.api.webUrls.isShareLink(value)) return
         val clip = ClipData.newPlainText("Quanta Share link", value)
         clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
         runCatching { getSystemService(ClipboardManager::class.java).setPrimaryClip(clip) }
@@ -257,7 +257,7 @@ class MainActivity : FragmentActivity() {
             .onFailure { model.notice("Clipboard access isn’t available. Use Share link instead.") }
     }
     private fun sharePrivate(value: String) {
-        if (!safeToInteract() || !model.graph.api.urls.isShareLink(value)) return
+        if (!safeToInteract() || !model.graph.api.webUrls.isShareLink(value)) return
         openExternal(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, value), "Share your Quanta link"))
     }
     private fun openSavedFile(record: TransferRecord) {
@@ -267,8 +267,8 @@ class MainActivity : FragmentActivity() {
     }
     private fun report(token: String?) {
         val email = model.abuseEmail
-        if (email == null) { model.notice("The service hasn’t published an abuse address. Open the website’s contact information."); openExternal(Intent(Intent.ACTION_VIEW, Uri.parse(model.graph.api.urls.origin.toString()))); return }
-        val link = token?.let { runCatching { model.graph.api.urls.shareUrl(it) }.getOrNull() }
+        if (email == null) { model.notice("The service hasn’t published an abuse address. Open the website’s contact information."); openExternal(Intent(Intent.ACTION_VIEW, Uri.parse(model.graph.api.webUrls.origin.toString()))); return }
+        val link = token?.let { runCatching { model.graph.api.webUrls.shareUrl(it) }.getOrNull() }
         val body = "Please describe the issue and any relevant details.\n\n${link?.let { "File link: $it\n" } ?: ""}"
         val uri = Uri.parse("mailto:${Uri.encode(email)}?subject=${Uri.encode("Quanta Share support / content report")}&body=${Uri.encode(body)}")
         openExternal(Intent(Intent.ACTION_SENDTO, uri))
@@ -311,7 +311,7 @@ class MainActivity : FragmentActivity() {
             if (incoming.getBooleanExtra("open_transfers", false)) model.openTransfers()
             if (incoming.getBooleanExtra("open_updates", false)) model.openSettings()
             when (incoming.action) {
-                Intent.ACTION_VIEW -> incoming.data?.toString()?.let(model.graph.api.urls::normalizeIncomingShare)?.let(model::openReceive)
+                Intent.ACTION_VIEW -> incoming.data?.toString()?.let(model.graph.api.webUrls::normalizeIncomingShare)?.let(model::openReceive)
                 Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
                     val streams = if (incoming.action == Intent.ACTION_SEND_MULTIPLE) IntentCompat.getParcelableArrayListExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterIsInstance<Uri>()
                         else listOfNotNull(IntentCompat.getParcelableExtra(incoming, Intent.EXTRA_STREAM, Uri::class.java))
