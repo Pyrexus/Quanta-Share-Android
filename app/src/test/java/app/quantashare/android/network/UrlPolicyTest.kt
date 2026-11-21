@@ -72,6 +72,17 @@ class UrlPolicyTest {
         assertThrows(IllegalArgumentException::class.java) { policy.profileToken(compact) }
         assertThrows(IllegalArgumentException::class.java) { policy.token("aB39_x07") }
     }
+    @Test fun scopesNativeMediaAuthorizationAndDisablesCrossDomainRedirects() {
+        val split = UrlPolicy("https://api.example.test", "https://web.example.test")
+        val source = split.apiPreviewUrl(token).toString()
+        assertEquals("0", split.mediaHeaders(source)["android-allow-cross-domain-redirect"])
+        assertNull(split.mediaHeaders(source)["Authorization"])
+        assertEquals("Bearer $token", split.mediaHeaders(source, token)["Authorization"])
+        for (untrusted in listOf(split.previewUrl(token).toString(), "https://evil.test/video", "http://api.example.test/video", "https://api.example.test:8443/video")) {
+            assertThrows(IllegalArgumentException::class.java) { split.mediaHeaders(untrusted, token) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { split.mediaHeaders(source, "owner\r\nX-Injected: value") }
+    }
     @Test fun directDownloadsNormalizeWithoutAcceptingOtherPathsOrOrigins() {
         assertEquals(policy.shareUrl(token), policy.normalizeIncomingShare(policy.downloadUrl(token).toString()))
         assertEquals(policy.shareUrl(token), policy.normalizeIncomingShare(policy.shareUrl(token)))

@@ -1,0 +1,88 @@
+{
+  "date": "2026-11-20",
+  "timezone": "Asia/Calcutta",
+  "source_revision": "3a6fb0d0e59e9c1877b827934ab48f38201d01be",
+  "baseline_revision": "08cfe5da09c3d1913d36141dd764dbee1d75af61",
+  "jvm": {
+    "tests": 103,
+    "passed": 103,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "lint": {
+    "debug": {
+      "passed": true,
+      "errors": 0,
+      "warnings": 57
+    },
+    "release": {
+      "passed": true,
+      "errors": 0,
+      "warnings": 57
+    }
+  },
+  "artifacts": {
+    "debug_apk": {
+      "assembled": true,
+      "bytes": 17840408,
+      "sha256": "b10fc941ac705be17c5f76aec29756e1b7e1a847d6368c0b00d7d40c7799957f"
+    },
+    "instrumentation_apk": {
+      "assembled": true,
+      "bytes": 1181456,
+      "sha256": "7b4221c70ec80623115c2ee15b5f95b65665d9f6db89d71dbabdf3d350dc12a9"
+    }
+  },
+  "native": {
+    "sdk": 36,
+    "emulator_ram_mib": 1536,
+    "tests": 8,
+    "passed": 8,
+    "failures": 0,
+    "seconds": 42.071,
+    "classes": [
+      "AppProtectionTest",
+      "ApiOriginsTest",
+      "PublicationRetryTest"
+    ],
+    "scope": "Synthetic/local fixtures after service readiness",
+    "all_log_buffers_cleared_before_final_run": true,
+    "anr_events_during_final_run": 0,
+    "crash_events_during_final_run": 0,
+    "stock_emulator_startup_anrs_observed_before_run": true,
+    "cold_boot_stability_proven": false,
+    "previous_attempt": {
+      "emulator_ram_mib": 1024,
+      "tests": 8,
+      "passed": 8,
+      "seconds": 60.214,
+      "health_measurement_valid": false,
+      "reason": "Default log clear did not clear every buffer; startup events were present."
+    }
+  },
+  "large_transfer": {
+    "long_offset_regressions_passed": true,
+    "file_size_in_boundary_test": 3758096384,
+    "boundary_offsets": [
+      2147483646,
+      2147483648,
+      3758096380
+    ],
+    "native_large_fixture_compiled": true,
+    "native_large_payload_executed": false,
+    "opt_in_maximum_mib": 4096,
+    "three_point_five_gib_fixture_mib": 3584,
+    "extra_fixture_bytes": 4099,
+    "opt_in_ci_data_partition_mib": 16384,
+    "reason_not_run": "Existing emulator data partition has insufficient space for two verified file copies.",
+    "backend_evidence_scope": "Companion API validation; not Android device throughput."
+  },
+  "resources_released": {
+    "emulator_stopped": true,
+    "verification_java_processes_stopped": true
+  },
+  "live_account_login_performed": false,
+  "live_private_file_deletion_performed": false,
+  "production_deployment_performed": false
+}

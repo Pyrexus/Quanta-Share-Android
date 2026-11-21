@@ -37,8 +37,12 @@ class LiveTransferTest {
         val result = File(root, "live-result.json")
         result.writeText("""{"status":"started","name":"${source.name}"}""")
         val payloadMiB = (InstrumentationRegistry.getArguments().getString("liveMiB") ?: "64").toInt()
-        require(payloadMiB in 1..256)
+        require(payloadMiB in 1..4096)
         val size = payloadMiB * 1024L * 1024 + 4099
+        // Upload source plus encrypted journal, then downloaded journal plus the
+        // verified destination. Account for encryption overhead and OS headroom.
+        require(root.usableSpace > 2 * size + 1024L * 1024 * 1024) { "The live fixture needs space for two file copies plus 1 GiB of headroom." }
+        val transferTimeout = maxOf(900_000L, payloadMiB * 2_000L).coerceAtMost(7_200_000L)
         val digest = MessageDigest.getInstance("SHA-256")
         source.outputStream().use { output ->
             var offset = 0L
@@ -55,19 +59,22 @@ class LiveTransferTest {
         compose.waitUntil(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("incoming.confirm")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("incoming.confirm").performClick()
         val uploadStarted = System.nanoTime()
-        compose.waitUntil(900_000) { graph.repository.state.value.records.any { it.kind == TransferKind.UPLOAD && it.status in setOf(TransferStatus.COMPLETE, TransferStatus.FAILED, TransferStatus.PAUSED) } }
+        compose.waitUntil(transferTimeout) { graph.repository.state.value.records.any { it.kind == TransferKind.UPLOAD && it.status in setOf(TransferStatus.COMPLETE, TransferStatus.FAILED, TransferStatus.PAUSED) } }
         val uploadMillis = (System.nanoTime() - uploadStarted) / 1_000_000
         val uploaded = graph.repository.state.value.records.first { it.kind == TransferKind.UPLOAD }
         check(uploaded.status == TransferStatus.COMPLETE) { "Native upload failed: ${uploaded.errorCode}: ${uploaded.error}" }
         result.writeText("""{"status":"uploaded","name":"${source.name}","file_id":"${checkNotNull(uploaded.fileId)}","upload_id":"${uploaded.uploadId.orEmpty()}"}""")
         compose.waitUntil(30_000) { graph.repository.record(uploaded.id)?.let { !it.saveToCloud && it.uploadToken == null && !graph.cache.exists(it.id) } == true }
         check(uploaded.sha256 == sha)
+        check(source.delete()) { "Could not free the generated source before downloading." }
         val token = checkNotNull(uploaded.shareToken)
         val file = runBlocking { graph.api.share(token) }
         val target = File(root, "quanta-android-verified-download.bin").apply { writeBytes(ByteArray(0)) }
         val destination = FileProvider.getUriForFile(context, "${context.packageName}.qa.files", target)
+        val downloadStarted = System.nanoTime()
         runBlocking { graph.transfers.download(token, file, destination.toString()) }
-        compose.waitUntil(600_000) { graph.repository.state.value.records.any { it.kind == TransferKind.DOWNLOAD && it.status in setOf(TransferStatus.COMPLETE, TransferStatus.FAILED, TransferStatus.PAUSED) } }
+        compose.waitUntil(transferTimeout) { graph.repository.state.value.records.any { it.kind == TransferKind.DOWNLOAD && it.status in setOf(TransferStatus.COMPLETE, TransferStatus.FAILED, TransferStatus.PAUSED) } }
+        val downloadMillis = (System.nanoTime() - downloadStarted) / 1_000_000
         val downloaded = graph.repository.state.value.records.first { it.kind == TransferKind.DOWNLOAD }
         check(downloaded.status == TransferStatus.COMPLETE) { "Native download failed: ${downloaded.errorCode}: ${downloaded.error}" }
         val downloadedDigest = MessageDigest.getInstance("SHA-256")
@@ -77,8 +84,10 @@ class LiveTransferTest {
         }
         check(target.length() == size && downloadedDigest.digest().hex() == sha)
         check(!graph.cache.exists(downloaded.id))
-        result.writeText("""{"status":"passed","name":"${source.name}","file_id":"${uploaded.fileId}","upload_id":"${uploaded.uploadId.orEmpty()}","sdk":${Build.VERSION.SDK_INT},"bytes":$size,"sha256":"$sha","upload_parts":${uploaded.nextPart},"upload_ms":$uploadMillis,"cloud_saved":false,"bounded_download":true,"private_cache_cleared":true,"scope":"Real synthetic anonymous sharing and download from Android; authenticated Cloud is validated separately."}""")
+        check(target.delete()) { "Could not clear the verified synthetic download." }
+        result.writeText("""{"status":"passed","name":"${source.name}","file_id":"${uploaded.fileId}","upload_id":"${uploaded.uploadId.orEmpty()}","sdk":${Build.VERSION.SDK_INT},"bytes":$size,"sha256":"$sha","upload_parts":${uploaded.nextPart},"upload_ms":$uploadMillis,"download_ms":$downloadMillis,"cloud_saved":false,"bounded_download":true,"private_cache_cleared":true,"scope":"Real synthetic anonymous sharing and download from Android; authenticated Cloud is validated separately."}""")
         } finally {
+            source.delete()
             // ActivityScenario matches lifecycle callbacks against its launch intent.
             // MainActivity correctly replaces that intent when accepting a new share.
             compose.runOnUiThread { context.intent = launchIntent }
