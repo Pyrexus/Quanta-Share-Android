@@ -18,14 +18,15 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun InfoSheet(kind: String, dismiss: () -> Unit, docs: (String) -> Unit) {
-    ModalBottomSheet(dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(19.dp)) {
-            Eyebrow("QUANTA SHARE, WITH CLARITY", QuantaIcons.Shield)
-            Text(if (kind == "about") "Small effort.\nMore possibility." else "Your files.\nA few clear facts.", style = MaterialTheme.typography.headlineMedium)
+    val a = app.quantashare.android.ui.theme.LocalAurora.current
+    AuroraSheet(dismiss, accent = if (kind == "about") a.iris else a.mint, spacing = 19.dp) {
+        run {
+            GlowIcon(if (kind == "about") QuantaIcons.Info else QuantaIcons.Shield, if (kind == "about") a.iris else a.mint, size = 52.dp, iconSize = 24.dp, corner = 18.dp)
+            Text(if (kind == "about") "Small effort.\nMore possibility." else "Your files.\nA few clear facts.", style = MaterialTheme.typography.headlineLarge, color = a.ink)
             if (kind == "about") {
                 InfoParagraph("Made to move things forward", "Share a file or an entire collection in one short link. Keep photos, videos, music, documents, and everything else in your personal Quanta Cloud. Sign in with the same account to restore your library on another device.")
                 InfoParagraph("Thoughtful by default", "Sora and Inter fonts, an OLED black theme, smooth motion, native media previews, and Android’s own file picker. No advertising or analytics SDKs are included.")
-                TextButton({ docs("developers") }) { Text("Explore the developer API") }
+                SoftButton("Explore the developer API", { docs("developers") }, Modifier.fillMaxWidth(), icon = QuantaIcons.Code, accent = a.sky)
                 Text("Sora and Inter are distributed under the SIL Open Font License. This application and its original code are licensed under MIT. Dependency licenses are included in the project documentation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 InfoParagraph("What goes to Quanta Share", "Only files you select and confirm are uploaded, together with their names, sizes, and file types. The service receives your network address and request metadata to deliver files and enforce rate and abuse controls. Ordinary sharing works without signing in. Cloud saving requires Google sign-in and uses your display name and account photo. You can edit your display name in Profile.")
@@ -39,5 +40,5 @@ import androidx.compose.ui.unit.dp
     }
 }
 @Composable private fun InfoParagraph(title: String, body: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) { Text(title, style = MaterialTheme.typography.titleMedium); Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) { Text(title, style = MaterialTheme.typography.titleLarge); Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }

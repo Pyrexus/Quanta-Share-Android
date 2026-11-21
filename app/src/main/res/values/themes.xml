@@ -2,7 +2,7 @@
     <style name="Theme.QuantaShare" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:colorAccent">#147A56</item>
-        <item name="android:windowBackground">#F7F9F4</item>
+        <item name="android:colorAccent">#5A48E6</item>
+        <item name="android:windowBackground">#F7F5F2</item>
     </style>
 </resources>

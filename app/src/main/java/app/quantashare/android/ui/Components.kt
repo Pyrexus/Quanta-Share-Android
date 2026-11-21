@@ -1,59 +1,46 @@
 package app.quantashare.android.ui
 
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.quantashare.android.ui.theme.LocalMotion
+import app.quantashare.android.ui.theme.LocalAurora
 import app.quantashare.android.util.FileRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -82,109 +69,79 @@ import kotlinx.coroutines.withContext
             }.getOrNull()
         }
     }
-    Surface(modifier, shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-        Box(contentAlignment = Alignment.Center) {
+    val a = LocalAurora.current
+    // A gradient ring frames the avatar so the profile reads as "you" anywhere it appears.
+    Box(modifier.clip(CircleShape).background(Brush.linearGradient(a.signatureColors)).padding(2.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
             bitmap?.let { androidx.compose.foundation.Image(it.asImageBitmap(), "Profile photo", Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
-                ?: name?.trim()?.firstOrNull()?.let { Text(it.uppercaseChar().toString(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
-                ?: Icon(QuantaIcons.Profile, "Open profile and settings", Modifier.size(21.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                ?: name?.trim()?.firstOrNull()?.let { Text(it.uppercaseChar().toString(), style = MaterialTheme.typography.titleSmall, color = a.ink) }
+                ?: Icon(QuantaIcons.Profile, "Open profile and settings", Modifier.size(19.dp), tint = a.ink)
         }
     }
 }
 
-@Composable fun FileAction(label: String, icon: ImageVector, click: () -> Unit, modifier: Modifier = Modifier, destructive: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
-    Surface(onClick = click, modifier = modifier.heightIn(min = 76.dp), shape = RoundedCornerShape(16.dp),
-        color = if (destructive) colors.errorContainer else colors.surfaceContainer,
-        contentColor = if (destructive) colors.onErrorContainer else colors.onSurface) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 13.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically)) {
-            Icon(icon, null, Modifier.size(21.dp), tint = if (destructive) colors.onErrorContainer else colors.primary)
-            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
+/** Square action tile used in sheets: icon in its accent wash, label beneath. */
+@Composable fun FileAction(label: String, icon: ImageVector, click: () -> Unit, modifier: Modifier = Modifier, destructive: Boolean = false, accent: Color? = null) {
+    val a = LocalAurora.current
+    val tint = if (destructive) MaterialTheme.colorScheme.error else accent ?: a.iris
+    val source = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(20.dp)
+    Column(modifier.heightIn(min = 84.dp).pressSpring(source).clip(shape)
+        .background(tint.copy(alpha = if (a.dark) .12f else .08f)).border(1.dp, tint.copy(alpha = .20f), shape)
+        .clickable(source, ripple(color = tint), role = Role.Button, onClick = click)
+        .padding(horizontal = 8.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+        Icon(icon, null, Modifier.size(22.dp), tint = tint)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = if (destructive) tint else a.ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable fun FileViewMenu(view: String, change: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val icon = when (view) { "list" -> QuantaIcons.List; "details" -> QuantaIcons.Details; else -> QuantaIcons.Grid }
+    val a = LocalAurora.current
     Box {
-        IconButton({ expanded = true }, Modifier.testTag("files.view")) { Icon(icon, "Change file view: $view", Modifier.size(21.dp)) }
-        DropdownMenu(expanded, { expanded = false }) {
+        IconButton({ expanded = true }, Modifier.testTag("files.view")) { Icon(icon, "Change file view: $view", Modifier.size(21.dp), tint = a.inkMuted) }
+        DropdownMenu(expanded, { expanded = false }, shape = RoundedCornerShape(18.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
             listOf("grid" to QuantaIcons.Grid, "list" to QuantaIcons.List, "details" to QuantaIcons.Details).forEach { (mode, symbol) ->
                 DropdownMenuItem(text = { Text(mode.replaceFirstChar { it.uppercase() }) }, onClick = { expanded = false; change(mode) },
-                    leadingIcon = { Icon(symbol, null, Modifier.size(19.dp)) }, trailingIcon = { if (view == mode) Icon(QuantaIcons.Check, null, Modifier.size(18.dp)) }, modifier = Modifier.testTag("files.view.$mode"))
+                    leadingIcon = { Icon(symbol, null, Modifier.size(19.dp), tint = if (view == mode) a.iris else a.inkMuted) }, trailingIcon = { if (view == mode) Icon(QuantaIcons.Check, null, Modifier.size(18.dp), tint = a.iris) }, modifier = Modifier.testTag("files.view.$mode"))
             }
         }
     }
 }
 
+/** File-kind tile. Each kind owns a hue: images coral, video magenta, audio sky, docs mint, other amber. */
 @Composable fun FileBadge(name: String, mime: String, modifier: Modifier = Modifier, large: Boolean = false) {
     val kind = FileRules.kind(name, mime)
-    val colors = MaterialTheme.colorScheme
-    val icon = if (mime == "application/x-quanta-collection") QuantaIcons.Grid else when (kind) { "Image" -> QuantaIcons.Image; "Video" -> QuantaIcons.Video; "Audio" -> QuantaIcons.Audio; else -> QuantaIcons.File }
-    val dark = app.quantashare.android.ui.theme.LocalOled.current
-    val background = when (kind) { "Image" -> colors.primaryContainer; "Video" -> colors.tertiaryContainer; "Audio" -> if (dark) Color(0xFF36283C) else Color(0xFFF6E8F8); "Document" -> if (dark) Color(0xFF23363C) else Color(0xFFE0F3F6); else -> if (dark) Color(0xFF362F22) else Color(0xFFF9EED9) }
-    val foreground = when (kind) { "Image" -> colors.onPrimaryContainer; "Video" -> colors.onTertiaryContainer; "Audio" -> if (dark) Color(0xFFE9B5EF) else Color(0xFF873D98); "Document" -> if (dark) Color(0xFF94DCE5) else Color(0xFF186F7C); else -> if (dark) Color(0xFFEAC991) else Color(0xFF8B6524) }
-    Box(modifier.size(if (large) 72.dp else 48.dp).clip(RoundedCornerShape(if (large) 22.dp else 16.dp)).background(background), contentAlignment = Alignment.Center) {
-        Icon(icon, null, Modifier.size(if (large) 32.dp else 23.dp), tint = foreground)
-    }
+    val collection = mime == "application/x-quanta-collection"
+    val icon = if (collection) QuantaIcons.Grid else when (kind) { "Image" -> QuantaIcons.Image; "Video" -> QuantaIcons.Video; "Audio" -> QuantaIcons.Audio; else -> QuantaIcons.File }
+    val accent = LocalAurora.current.kind(kind, collection)
+    GlowIcon(icon, accent, modifier, size = if (large) 76.dp else 48.dp, iconSize = if (large) 32.dp else 22.dp, corner = if (large) 26.dp else 16.dp)
 }
-@Composable fun Eyebrow(text: String, icon: ImageVector? = null) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        if (icon != null) Icon(icon, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-    }
-}
+
+/** Section heading with an optional action on the right. */
 @Composable fun SectionTitle(title: String, caption: String? = null, action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             if (caption != null) Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         action?.invoke()
     }
 }
-@Composable fun EmptyState(title: String, description: String, icon: ImageVector, action: (@Composable () -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) { Icon(icon, null, Modifier.padding(23.dp).size(34.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer) }
-        Text(title, style = MaterialTheme.typography.titleLarge)
-        Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        action?.invoke()
-    }
-}
+
+@Composable fun EmptyState(title: String, description: String, icon: ImageVector, action: (@Composable () -> Unit)? = null) =
+    AuroraEmpty(title, description, icon, action = action)
+
+/** Inline notice. Info uses the sky accent, errors use the error hue; both stay readable on glass. */
 @Composable fun NoticeCard(text: String, error: Boolean = false, action: (@Composable () -> Unit)? = null) {
-    val colors = MaterialTheme.colorScheme
-    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(18.dp), color = if (error) colors.errorContainer else colors.secondaryContainer) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(if (error) QuantaIcons.Info else QuantaIcons.Shield, null, Modifier.size(22.dp), tint = if (error) colors.onErrorContainer else colors.onSecondaryContainer)
-            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = if (error) colors.onErrorContainer else colors.onSecondaryContainer)
+    val a = LocalAurora.current
+    val accent = if (error) MaterialTheme.colorScheme.error else a.sky
+    GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), tint = accent, elevated = false) {
+        Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlowIcon(if (error) QuantaIcons.Info else QuantaIcons.Shield, accent, size = 36.dp, iconSize = 18.dp, corner = 12.dp)
+            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = a.ink)
             action?.invoke()
-        }
-    }
-}
-@Composable fun PaperArt(modifier: Modifier = Modifier) {
-    val primary = MaterialTheme.colorScheme.primary
-    val container = MaterialTheme.colorScheme.primaryContainer
-    val surface = MaterialTheme.colorScheme.surfaceContainerLowest
-    val outline = MaterialTheme.colorScheme.outlineVariant
-    val motion = LocalMotion.current
-    val drift = if (motion > 0) {
-        val animation = rememberInfiniteTransition(label = "Floating file")
-        val value by animation.animateFloat(-5f, 5f, infiniteRepeatable(tween(3800, easing = LinearOutSlowInEasing), RepeatMode.Reverse), label = "File drift")
-        value
-    } else 0f
-    Box(modifier.height(112.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(146.dp, 112.dp).graphicsLayer { translationY = drift; rotationZ = drift / 3 }) {
-            drawCircle(container.copy(alpha = 0.8f), radius = size.height * .48f, center = Offset(size.width / 2, size.height / 2))
-            drawRoundRect(primary.copy(alpha = .15f), Offset(size.width * .17f, size.height * .21f), Size(size.width * .47f, size.height * .67f), CornerRadius(14.dp.toPx()), style = Stroke(1.2.dp.toPx()))
-            drawRoundRect(surface, Offset(size.width * .34f, size.height * .10f), Size(size.width * .43f, size.height * .72f), CornerRadius(13.dp.toPx()))
-            drawRoundRect(outline, Offset(size.width * .34f, size.height * .10f), Size(size.width * .43f, size.height * .72f), CornerRadius(13.dp.toPx()), style = Stroke(1.dp.toPx()))
-            drawLine(primary, Offset(size.width * .44f, size.height * .38f), Offset(size.width * .64f, size.height * .38f), 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(primary.copy(alpha = .3f), Offset(size.width * .44f, size.height * .50f), Offset(size.width * .67f, size.height * .50f), 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(primary.copy(alpha = .3f), Offset(size.width * .44f, size.height * .62f), Offset(size.width * .60f, size.height * .62f), 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            drawCircle(primary, 17.dp.toPx(), Offset(size.width * .76f, size.height * .75f))
-            drawLine(container, Offset(size.width * .76f, size.height * .81f), Offset(size.width * .76f, size.height * .68f), 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(container, Offset(size.width * .71f, size.height * .74f), Offset(size.width * .76f, size.height * .68f), 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-            drawLine(container, Offset(size.width * .81f, size.height * .74f), Offset(size.width * .76f, size.height * .68f), 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
         }
     }
 }
