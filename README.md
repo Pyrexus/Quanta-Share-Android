@@ -114,7 +114,7 @@ Download verification checks integrity and application identity; it does not det
 
 ## Contributing and support
 
-Use **Profile → Support & report misuse** for service support, or [Issues](https://github.com/Pyrexus/Quanta-Share-Android/issues) for reproducible application bugs and focused proposals. Contributors with source access should follow the existing Kotlin conventions and include relevant unit or device validation.
+Use **Profile → Support & report misuse** for service support, or [Issues](https://github.com/Pyrexus/Quanta-Share-Android/issues) for reproducible application bugs and focused proposals. Contributors should follow the existing Kotlin conventions and include relevant unit or device validation.
 
 Looking for the server or web interface? Visit the [Quanta Share repository](https://github.com/Pyrexus/Quanta-Share). Public downloads remain available through [Quanta Share Releases](https://github.com/Pyrexus/Quanta-Share-Releases).
 
