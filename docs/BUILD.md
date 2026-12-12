@@ -1,6 +1,6 @@
 # Build and release
 
-Use JDK 17 and Android SDK platform 36. The Gradle wrapper downloads Gradle 9.3.1 and verifies its SHA-256 checksum. Android Studio can open the repository directly.
+Use JDK 17 and Android SDK platform 37.1 (`platforms;android-37.1`). The current Compose dependencies require this compile SDK; target SDK and the API 36 emulator remain unchanged. The Gradle wrapper downloads Gradle 9.3.1 and verifies its SHA-256 checksum. Android Studio can open the repository directly.
 
 On Windows, put the SDK path in an ignored `local.properties` file, for example `sdk.dir=C\:\\Users\\you\\AppData\\Local\\Android\\Sdk`. On Linux/macOS, set `ANDROID_HOME` or use `local.properties`.
 

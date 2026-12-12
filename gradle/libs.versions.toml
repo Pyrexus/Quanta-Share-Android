@@ -1,7 +1,8 @@
 [versions]
 agp = "9.1.1"
 kotlin = "2.4.10"
-compose-bom = "2026.06.01"
+compose-bom = "2026.12.00"
+material3 = "1.5.0"
 core = "1.17.0"
 activity = "1.12.4"
 lifecycle = "2.10.0"
@@ -35,7 +36,7 @@ compose-ui = { module = "androidx.compose.ui:ui" }
 compose-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
-compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
 compose-animation = { module = "androidx.compose.animation:animation" }
 compose-test = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }

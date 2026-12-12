@@ -1,24 +1,33 @@
 package app.quantashare.android.ui.theme
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,61 +37,354 @@ import app.quantashare.android.data.Preferences
 
 val LocalMotion = staticCompositionLocalOf { 300 }
 val LocalOled = staticCompositionLocalOf { false }
-private val Sora = FontFamily(Font(R.font.sora), Font(R.font.sora, FontWeight.SemiBold), Font(R.font.sora, FontWeight.Bold))
-private val Inter = FontFamily(Font(R.font.inter), Font(R.font.inter, FontWeight.Medium), Font(R.font.inter, FontWeight.SemiBold))
-private val Hero = FontFamily(Font(R.font.sora_extrabold, FontWeight.ExtraBold))
-private val Type = Typography(
-    displaySmall = TextStyle(fontFamily = Hero, fontWeight = FontWeight.ExtraBold, fontSize = 38.sp, lineHeight = 45.sp, letterSpacing = (-1.6).sp),
-    headlineLarge = TextStyle(fontFamily = Sora, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 38.sp, letterSpacing = (-1).sp),
-    headlineMedium = TextStyle(fontFamily = Sora, fontWeight = FontWeight.Bold, fontSize = 25.sp, lineHeight = 32.sp, letterSpacing = (-0.7).sp),
-    headlineSmall = TextStyle(fontFamily = Sora, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 29.sp, letterSpacing = (-0.5).sp),
-    titleLarge = TextStyle(fontFamily = Sora, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 26.sp, letterSpacing = (-0.4).sp),
-    titleMedium = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 23.sp),
-    titleSmall = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 21.sp),
-    bodyLarge = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 25.sp),
-    bodyMedium = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp),
-    bodySmall = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 18.sp),
-    labelLarge = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp),
-    labelMedium = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = 18.sp),
-    labelSmall = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
-)
-private val Light = lightColorScheme(
-    primary = Color(0xFF3657D5), onPrimary = Color.White, primaryContainer = Color(0xFFE3E9FF), onPrimaryContainer = Color(0xFF203775),
-    secondary = Color(0xFF424E68), onSecondary = Color.White, secondaryContainer = Color(0xFFDDE5F3), onSecondaryContainer = Color(0xFF26344E),
-    tertiary = Color(0xFF7955BB), tertiaryContainer = Color(0xFFF0E7FF), onTertiaryContainer = Color(0xFF503278),
-    background = Color(0xFFEDF1F8), onBackground = Color(0xFF111C30), surface = Color(0xFFEDF1F8), onSurface = Color(0xFF111C30),
-    surfaceVariant = Color(0xFFDDE5F1), onSurfaceVariant = Color(0xFF45516A), outline = Color(0xFF64718A), outlineVariant = Color(0xFFAEBBD0),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color(0xFFE5ECF7),
-    surfaceContainerHigh = Color(0xFFDBE5F5), surfaceContainerHighest = Color(0xFFCFDDEF), error = Color(0xFFAE302E), errorContainer = Color(0xFFFFEAE8), onErrorContainer = Color(0xFF7C2220),
-)
-private val Oled = darkColorScheme(
-    primary = Color(0xFFA9BDFF), onPrimary = Color(0xFF122450), primaryContainer = Color(0xFF202E50), onPrimaryContainer = Color(0xFFDCE5FF),
-    secondary = Color(0xFFB8C3DC), onSecondary = Color(0xFF19243B), secondaryContainer = Color(0xFF222B3D), onSecondaryContainer = Color(0xFFDFE5F3),
-    tertiary = Color(0xFFD3B8FF), tertiaryContainer = Color(0xFF332645), onTertiaryContainer = Color(0xFFEFDFFF),
-    background = Color.Black, onBackground = Color(0xFFF2F5FC), surface = Color.Black, onSurface = Color(0xFFF2F5FC),
-    surfaceVariant = Color(0xFF242B39), onSurfaceVariant = Color(0xFFADB8CC), outline = Color(0xFF748198), outlineVariant = Color(0xFF293244),
-    surfaceContainerLowest = Color(0xFF090C12), surfaceContainerLow = Color(0xFF10151E), surfaceContainer = Color(0xFF191F2C),
-    surfaceContainerHigh = Color(0xFF232B3A), surfaceContainerHighest = Color(0xFF2B3547), error = Color(0xFFFFB4AA), errorContainer = Color(0xFF3E1917), onErrorContainer = Color(0xFFFFDAD6),
-)
 
-@Composable fun QuantaTheme(preferences: Preferences = Preferences(), content: @Composable () -> Unit) {
-    val dark = when (preferences.theme) { AppTheme.SYSTEM -> isSystemInDarkTheme(); AppTheme.OLED -> true; AppTheme.LIGHT -> false }
-    val duration = 400
-    val target = if (dark) Oled else Light
-    @Composable fun smooth(color: Color): Color {
-        val value by animateColorAsState(color, tween(duration, easing = FastOutSlowInEasing), label = "Theme color")
+// Each entry uses the original variable font's axes, rather than a synthesized bold face.
+@OptIn(ExperimentalTextApi::class)
+private fun googleSansFlex(opticalSize: Int, roundness: Float) =
+    FontFamily(
+        (100..900 step 100).map { weight ->
+            Font(
+                resId = R.font.google_sans_flex,
+                weight = FontWeight(weight),
+                variationSettings =
+                    FontVariation.Settings(
+                        FontVariation.weight(weight),
+                        FontVariation.opticalSizing(opticalSize.sp),
+                        FontVariation.Setting("ROND", roundness),
+                    ),
+            )
+        },
+    )
+
+private val GoogleSansFlex = googleSansFlex(opticalSize = 18, roundness = 30f)
+private val GoogleSansFlexDisplay = googleSansFlex(opticalSize = 36, roundness = 60f)
+private val Type =
+    Typography(
+        fontFamily = GoogleSansFlex,
+        displayLarge =
+            TextStyle(
+                fontFamily = GoogleSansFlexDisplay,
+                fontWeight = FontWeight.Bold,
+                fontSize = 57.sp,
+                lineHeight = 64.sp,
+                letterSpacing = (-0.5).sp,
+            ),
+        displayMedium =
+            TextStyle(
+                fontFamily = GoogleSansFlexDisplay,
+                fontWeight = FontWeight.Bold,
+                fontSize = 45.sp,
+                lineHeight = 52.sp,
+                letterSpacing = (-0.4).sp,
+            ),
+        displaySmall =
+            TextStyle(
+                fontFamily = GoogleSansFlexDisplay,
+                fontWeight = FontWeight.Bold,
+                fontSize = 36.sp,
+                lineHeight = 44.sp,
+                letterSpacing = (-0.3).sp,
+            ),
+        headlineLarge =
+            TextStyle(
+                fontFamily = GoogleSansFlexDisplay,
+                fontWeight = FontWeight.Bold,
+                fontSize = 32.sp,
+                lineHeight = 40.sp,
+            ),
+        headlineMedium =
+            TextStyle(
+                fontFamily = GoogleSansFlexDisplay,
+                fontWeight = FontWeight.Bold,
+                fontSize = 28.sp,
+                lineHeight = 36.sp,
+            ),
+        headlineSmall =
+            TextStyle(
+                fontFamily = GoogleSansFlexDisplay,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 24.sp,
+                lineHeight = 32.sp,
+            ),
+        titleLarge =
+            TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp),
+        titleMedium =
+            TextStyle(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+                letterSpacing = 0.1.sp,
+            ),
+        titleSmall =
+            TextStyle(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                letterSpacing = 0.1.sp,
+            ),
+        bodyLarge =
+            TextStyle(
+                fontWeight = FontWeight.Normal,
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+                letterSpacing = 0.2.sp,
+            ),
+        bodyMedium =
+            TextStyle(
+                fontWeight = FontWeight.Normal,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                letterSpacing = 0.2.sp,
+            ),
+        bodySmall =
+            TextStyle(
+                fontWeight = FontWeight.Normal,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                letterSpacing = 0.2.sp,
+            ),
+        labelLarge =
+            TextStyle(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                letterSpacing = 0.1.sp,
+            ),
+        labelMedium =
+            TextStyle(
+                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                letterSpacing = 0.2.sp,
+            ),
+        labelSmall =
+            TextStyle(
+                fontWeight = FontWeight.Medium,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                letterSpacing = 0.2.sp,
+            ),
+    )
+
+// Quanta's blue and violet identity remains the fallback on devices without wallpaper colours.
+private val Light =
+    lightColorScheme(
+        primary = Color(0xFF3657D5),
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFFDDE5FF),
+        onPrimaryContainer = Color(0xFF1E377C),
+        secondary = Color(0xFF53617D),
+        onSecondary = Color.White,
+        secondaryContainer = Color(0xFFDCE5F9),
+        onSecondaryContainer = Color(0xFF25324B),
+        tertiary = Color(0xFF7955A5),
+        onTertiary = Color.White,
+        tertiaryContainer = Color(0xFFEFDBFF),
+        onTertiaryContainer = Color(0xFF593787),
+        background = Color(0xFFF8F9FF),
+        onBackground = Color(0xFF191C26),
+        surface = Color(0xFFF8F9FF),
+        onSurface = Color(0xFF191C26),
+        surfaceVariant = Color(0xFFE1E2EF),
+        onSurfaceVariant = Color(0xFF444654),
+        outline = Color(0xFF747784),
+        outlineVariant = Color(0xFFC5C6D4),
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = Color(0xFFF1F3FC),
+        surfaceContainer = Color(0xFFEBEDF7),
+        surfaceContainerHigh = Color(0xFFE5E7F1),
+        surfaceContainerHighest = Color(0xFFDFE2ED),
+        surfaceBright = Color(0xFFF8F9FF),
+        surfaceDim = Color(0xFFD8DBE6),
+        inverseSurface = Color(0xFF2E303B),
+        inverseOnSurface = Color(0xFFF0F0FC),
+        inversePrimary = Color(0xFFB4C5FF),
+        surfaceTint = Color(0xFF3657D5),
+        error = Color(0xFFBA1A1A),
+        onError = Color.White,
+        errorContainer = Color(0xFFFFDAD6),
+        onErrorContainer = Color(0xFF93000A),
+        primaryFixed = Color(0xFFDDE5FF),
+        primaryFixedDim = Color(0xFFB4C5FF),
+        onPrimaryFixed = Color(0xFF00164E),
+        onPrimaryFixedVariant = Color(0xFF1E377C),
+        secondaryFixed = Color(0xFFDCE5F9),
+        secondaryFixedDim = Color(0xFFBAC6E0),
+        onSecondaryFixed = Color(0xFF101B32),
+        onSecondaryFixedVariant = Color(0xFF3C4964),
+        tertiaryFixed = Color(0xFFEFDBFF),
+        tertiaryFixedDim = Color(0xFFD4B7F5),
+        onTertiaryFixed = Color(0xFF2C0F48),
+        onTertiaryFixedVariant = Color(0xFF603E8C),
+    )
+private val Dark =
+    darkColorScheme(
+        primary = Color(0xFFB4C5FF),
+        onPrimary = Color(0xFF002B80),
+        primaryContainer = Color(0xFF2944A2),
+        onPrimaryContainer = Color(0xFFDDE5FF),
+        secondary = Color(0xFFBAC6E0),
+        onSecondary = Color(0xFF25324B),
+        secondaryContainer = Color(0xFF3C4964),
+        onSecondaryContainer = Color(0xFFDCE5F9),
+        tertiary = Color(0xFFD4B7F5),
+        onTertiary = Color(0xFF45275F),
+        tertiaryContainer = Color(0xFF603E8C),
+        onTertiaryContainer = Color(0xFFEFDBFF),
+        background = Color.Black,
+        onBackground = Color(0xFFE3E5F1),
+        surface = Color.Black,
+        onSurface = Color(0xFFE3E5F1),
+        surfaceVariant = Color(0xFF444654),
+        onSurfaceVariant = Color(0xFFC5C6D4),
+        outline = Color(0xFF8F919F),
+        outlineVariant = Color(0xFF444654),
+        surfaceContainerLowest = Color(0xFF090B13),
+        surfaceContainerLow = Color(0xFF131620),
+        surfaceContainer = Color(0xFF1B1E29),
+        surfaceContainerHigh = Color(0xFF252834),
+        surfaceContainerHighest = Color(0xFF30333F),
+        surfaceBright = Color(0xFF363943),
+        surfaceDim = Color.Black,
+        inverseSurface = Color(0xFFE3E5F1),
+        inverseOnSurface = Color(0xFF2E303B),
+        inversePrimary = Color(0xFF3657D5),
+        surfaceTint = Color(0xFFB4C5FF),
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
+        primaryFixed = Light.primaryFixed,
+        primaryFixedDim = Light.primaryFixedDim,
+        onPrimaryFixed = Light.onPrimaryFixed,
+        onPrimaryFixedVariant = Light.onPrimaryFixedVariant,
+        secondaryFixed = Light.secondaryFixed,
+        secondaryFixedDim = Light.secondaryFixedDim,
+        onSecondaryFixed = Light.onSecondaryFixed,
+        onSecondaryFixedVariant = Light.onSecondaryFixedVariant,
+        tertiaryFixed = Light.tertiaryFixed,
+        tertiaryFixedDim = Light.tertiaryFixedDim,
+        onTertiaryFixed = Light.onTertiaryFixed,
+        onTertiaryFixedVariant = Light.onTertiaryFixedVariant,
+    )
+
+private val ExpressiveShapes =
+    Shapes(
+        extraSmall = RoundedCornerShape(8.dp),
+        small = RoundedCornerShape(12.dp),
+        medium = RoundedCornerShape(20.dp),
+        large = RoundedCornerShape(24.dp),
+        extraLarge = RoundedCornerShape(32.dp),
+        largeIncreased = RoundedCornerShape(28.dp),
+        extraLargeIncreased = RoundedCornerShape(36.dp),
+        extraExtraLarge = RoundedCornerShape(48.dp),
+    )
+
+private object ReducedMotionScheme : MotionScheme {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = snap()
+
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = snap()
+
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = snap()
+
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = snap()
+
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = snap()
+
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = snap()
+}
+
+@Composable
+fun QuantaTheme(preferences: Preferences = Preferences(), content: @Composable () -> Unit) {
+    val dark =
+        when (preferences.theme) {
+            AppTheme.SYSTEM -> isSystemInDarkTheme()
+            AppTheme.OLED -> true
+            AppTheme.LIGHT -> false
+        }
+    val context = LocalContext.current
+    val dynamic =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else if (dark) Dark else Light
+    // Keep the existing OLED canvas while retaining wallpaper-derived tonal containers.
+    val target =
+        if (dark)
+            dynamic.copy(background = Color.Black, surface = Color.Black, surfaceDim = Color.Black)
+        else dynamic
+    val duration = if (preferences.reduceMotion) 0 else 300
+    CompositionLocalProvider(LocalMotion provides duration, LocalOled provides dark) {
+        MaterialExpressiveTheme(
+            colorScheme = animatedColorScheme(target, if (preferences.reduceMotion) 0 else 360),
+            motionScheme =
+                if (preferences.reduceMotion) ReducedMotionScheme else MotionScheme.expressive(),
+            shapes = ExpressiveShapes,
+            typography = Type,
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun animatedColorScheme(target: ColorScheme, duration: Int): ColorScheme {
+    @Composable
+    fun smooth(color: Color): Color {
+        val value by
+            animateColorAsState(
+                color,
+                tween(duration, easing = FastOutSlowInEasing),
+                label = "Theme colour",
+            )
         return value
     }
-    val colors = target.copy(
-        primary = smooth(target.primary), onPrimary = smooth(target.onPrimary), primaryContainer = smooth(target.primaryContainer), onPrimaryContainer = smooth(target.onPrimaryContainer),
-        secondary = smooth(target.secondary), secondaryContainer = smooth(target.secondaryContainer), onSecondaryContainer = smooth(target.onSecondaryContainer),
-        tertiaryContainer = smooth(target.tertiaryContainer), onTertiaryContainer = smooth(target.onTertiaryContainer),
-        background = smooth(target.background), onBackground = smooth(target.onBackground), surface = smooth(target.surface), onSurface = smooth(target.onSurface),
-        surfaceVariant = smooth(target.surfaceVariant), onSurfaceVariant = smooth(target.onSurfaceVariant), outline = smooth(target.outline), outlineVariant = smooth(target.outlineVariant),
-        surfaceContainerLowest = smooth(target.surfaceContainerLowest), surfaceContainerLow = smooth(target.surfaceContainerLow), surfaceContainer = smooth(target.surfaceContainer),
-        surfaceContainerHigh = smooth(target.surfaceContainerHigh), surfaceContainerHighest = smooth(target.surfaceContainerHighest),
+    return target.copy(
+        primary = smooth(target.primary),
+        onPrimary = smooth(target.onPrimary),
+        primaryContainer = smooth(target.primaryContainer),
+        onPrimaryContainer = smooth(target.onPrimaryContainer),
+        secondary = smooth(target.secondary),
+        onSecondary = smooth(target.onSecondary),
+        secondaryContainer = smooth(target.secondaryContainer),
+        onSecondaryContainer = smooth(target.onSecondaryContainer),
+        tertiary = smooth(target.tertiary),
+        onTertiary = smooth(target.onTertiary),
+        tertiaryContainer = smooth(target.tertiaryContainer),
+        onTertiaryContainer = smooth(target.onTertiaryContainer),
+        background = smooth(target.background),
+        onBackground = smooth(target.onBackground),
+        surface = smooth(target.surface),
+        onSurface = smooth(target.onSurface),
+        surfaceVariant = smooth(target.surfaceVariant),
+        onSurfaceVariant = smooth(target.onSurfaceVariant),
+        outline = smooth(target.outline),
+        outlineVariant = smooth(target.outlineVariant),
+        surfaceContainerLowest = smooth(target.surfaceContainerLowest),
+        surfaceContainerLow = smooth(target.surfaceContainerLow),
+        surfaceContainer = smooth(target.surfaceContainer),
+        surfaceContainerHigh = smooth(target.surfaceContainerHigh),
+        surfaceContainerHighest = smooth(target.surfaceContainerHighest),
+        surfaceBright = smooth(target.surfaceBright),
+        surfaceDim = smooth(target.surfaceDim),
+        inverseSurface = smooth(target.inverseSurface),
+        inverseOnSurface = smooth(target.inverseOnSurface),
+        inversePrimary = smooth(target.inversePrimary),
+        surfaceTint = smooth(target.surfaceTint),
+        error = smooth(target.error),
+        onError = smooth(target.onError),
+        errorContainer = smooth(target.errorContainer),
+        onErrorContainer = smooth(target.onErrorContainer),
+        scrim = smooth(target.scrim),
+        primaryFixed = smooth(target.primaryFixed),
+        primaryFixedDim = smooth(target.primaryFixedDim),
+        onPrimaryFixed = smooth(target.onPrimaryFixed),
+        onPrimaryFixedVariant = smooth(target.onPrimaryFixedVariant),
+        secondaryFixed = smooth(target.secondaryFixed),
+        secondaryFixedDim = smooth(target.secondaryFixedDim),
+        onSecondaryFixed = smooth(target.onSecondaryFixed),
+        onSecondaryFixedVariant = smooth(target.onSecondaryFixedVariant),
+        tertiaryFixed = smooth(target.tertiaryFixed),
+        tertiaryFixedDim = smooth(target.tertiaryFixedDim),
+        onTertiaryFixed = smooth(target.onTertiaryFixed),
+        onTertiaryFixedVariant = smooth(target.onTertiaryFixedVariant),
     )
-    CompositionLocalProvider(LocalMotion provides 300, LocalOled provides dark) {
-        MaterialTheme(colorScheme = colors, shapes = Shapes(RoundedCornerShape(8.dp), RoundedCornerShape(12.dp), RoundedCornerShape(18.dp), RoundedCornerShape(24.dp), RoundedCornerShape(30.dp)), typography = Type, content = content)
-    }
 }

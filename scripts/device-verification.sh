@@ -5,11 +5,14 @@ mkdir -p app/build/reports/ui-validation app/build/reports/live-transfer
 
 # A boot-completed property alone does not establish that the UI is responsive.
 # Keep compilation out of emulator startup and require the core services to settle.
+# With -no-boot-anim, a never-started bootanim service can have an empty property.
+# A failed property query still fails the readiness probe.
 deadline=$((SECONDS + 180))
 ready=0
 while [ "$SECONDS" -lt "$deadline" ]; do
   if [ "$(timeout 10s adb shell getprop sys.boot_completed | tr -d '\r')" = '1' ] &&
-     [ "$(timeout 10s adb shell getprop init.svc.bootanim | tr -d '\r')" = 'stopped' ] &&
+     boot_animation="$(timeout 10s adb shell getprop init.svc.bootanim | tr -d '\r')" &&
+     { [ "$boot_animation" = 'stopped' ] || [ -z "$boot_animation" ]; } &&
      timeout 10s adb shell pm path android | grep -q '^package:'; then
     ready=1
     break
