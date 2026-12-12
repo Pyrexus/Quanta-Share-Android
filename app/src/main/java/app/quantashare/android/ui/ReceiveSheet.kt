@@ -6,6 +6,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,7 +37,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -60,6 +65,7 @@ import app.quantashare.android.data.SelectedFile
 import app.quantashare.android.network.SharedCollection
 import app.quantashare.android.network.SharedFile
 import app.quantashare.android.network.UrlPolicy
+import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.util.FileRules
 import app.quantashare.android.util.QrImageReader
 import kotlinx.coroutines.CancellationException
@@ -105,7 +111,7 @@ fun ReceiveSheet(state: ReceiveState, actions: AppActions) {
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .imePadding()
-                .animateContentSize()
+                .animateContentSize(tween(LocalMotion.current))
                 .padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(17.dp),
         ) {
@@ -141,7 +147,8 @@ fun ReceiveSheet(state: ReceiveState, actions: AppActions) {
                 enabled = !scanning && !state.loading,
                 shapes = ButtonDefaults.shapes(),
             ) {
-                if (scanning) LoadingIndicator(Modifier.size(24.dp))
+                if (scanning)
+                    QuantaLoadingIndicator(Modifier.size(24.dp), color = LocalContentColor.current)
                 else Icon(QuantaIcons.Image, null, Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
                 Text(if (scanning) "Reading QR image…" else "Choose QR from gallery")
@@ -157,7 +164,10 @@ fun ReceiveSheet(state: ReceiveState, actions: AppActions) {
                     shapes = ButtonDefaults.shapes(),
                 ) {
                     if (state.loading) {
-                        LoadingIndicator(Modifier.size(24.dp))
+                        QuantaLoadingIndicator(
+                            Modifier.size(24.dp),
+                            color = LocalContentColor.current,
+                        )
                         Spacer(Modifier.size(10.dp))
                     }
                     Text(if (state.loading) "Checking link…" else "Open link")
@@ -203,7 +213,15 @@ fun ReceiveSheet(state: ReceiveState, actions: AppActions) {
                             Modifier.padding(start = 8.dp),
                         )
                     }
-                AnimatedVisibility(preview && !file.one_time) {
+                AnimatedVisibility(
+                    preview && !file.one_time,
+                    enter =
+                        fadeIn(tween(LocalMotion.current)) +
+                            expandVertically(tween(LocalMotion.current)),
+                    exit =
+                        fadeOut(tween(LocalMotion.current)) +
+                            shrinkVertically(tween(LocalMotion.current)),
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MediaPreview(file.name, file.mime, file.size, state.token)
                     }
@@ -273,7 +291,7 @@ fun IncomingFilesSheet(
         Column(
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .animateContentSize()
+                .animateContentSize(tween(LocalMotion.current))
                 .padding(start = 24.dp, end = 24.dp, bottom = 30.dp),
             verticalArrangement = Arrangement.spacedBy(17.dp),
         ) {
@@ -325,7 +343,15 @@ fun IncomingFilesSheet(
                             )
                         }
                     }
-                    AnimatedVisibility(previewUri == file.uri) {
+                    AnimatedVisibility(
+                        previewUri == file.uri,
+                        enter =
+                            fadeIn(tween(LocalMotion.current)) +
+                                expandVertically(tween(LocalMotion.current)),
+                        exit =
+                            fadeOut(tween(LocalMotion.current)) +
+                                shrinkVertically(tween(LocalMotion.current)),
+                    ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             MediaPreview(file.name, file.mime, file.size, sourceUri = file.uri)
                         }
@@ -425,7 +451,7 @@ fun IncomingFilesSheet(
                 shapes = ButtonDefaults.shapes(),
             ) {
                 if (submitting) {
-                    LoadingIndicator(Modifier.size(24.dp))
+                    QuantaLoadingIndicator(Modifier.size(24.dp), color = LocalContentColor.current)
                     Spacer(Modifier.size(10.dp))
                 }
                 Text(
@@ -489,6 +515,7 @@ private fun UploadOption(
 
 @Composable
 fun CollectionViewer(collection: SharedCollection, actions: AppActions) {
+    val motion = LocalMotion.current
     val pager = rememberPagerState(pageCount = { collection.files.size })
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -558,7 +585,14 @@ fun CollectionViewer(collection: SharedCollection, actions: AppActions) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FilledTonalButton(
-                    { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } },
+                    {
+                        scope.launch {
+                            pager.animateScrollToPage(
+                                pager.currentPage - 1,
+                                animationSpec = tween(motion),
+                            )
+                        }
+                    },
                     enabled = pager.currentPage > 0,
                     shapes = ButtonDefaults.shapes(),
                 ) {
@@ -569,7 +603,14 @@ fun CollectionViewer(collection: SharedCollection, actions: AppActions) {
                     style = MaterialTheme.typography.labelLarge,
                 )
                 FilledTonalButton(
-                    { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } },
+                    {
+                        scope.launch {
+                            pager.animateScrollToPage(
+                                pager.currentPage + 1,
+                                animationSpec = tween(motion),
+                            )
+                        }
+                    },
                     enabled = pager.currentPage + 1 < collection.files.size,
                     shapes = ButtonDefaults.shapes(),
                 ) {

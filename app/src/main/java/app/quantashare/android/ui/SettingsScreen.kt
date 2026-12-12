@@ -3,6 +3,7 @@
 package app.quantashare.android.ui
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,7 +25,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
@@ -51,6 +52,7 @@ import app.quantashare.android.BuildConfig
 import app.quantashare.android.data.AppTheme
 import app.quantashare.android.data.CloudIdentity
 import app.quantashare.android.data.Preferences
+import app.quantashare.android.ui.theme.LocalMotion
 
 @Composable
 fun SettingsScreen(
@@ -131,7 +133,11 @@ fun SettingsScreen(
                         enabled = !authLoading,
                         shapes = androidx.compose.material3.ButtonDefaults.shapes(),
                     ) {
-                        if (authLoading) LoadingIndicator(Modifier.size(24.dp))
+                        if (authLoading)
+                            QuantaLoadingIndicator(
+                                Modifier.size(24.dp),
+                                color = LocalContentColor.current,
+                            )
                         else Icon(QuantaIcons.Profile, null, Modifier.size(20.dp))
                         Spacer(Modifier.size(10.dp))
                         Text(if (authLoading) "Signing in…" else "Sign in with Google")
@@ -222,7 +228,7 @@ fun SettingsScreen(
                 SettingsGroup {
                     Column(
                         Modifier.fillMaxWidth()
-                            .animateContentSize()
+                            .animateContentSize(tween(LocalMotion.current))
                             .background(colors.surfaceContainerLow)
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -275,7 +281,10 @@ fun SettingsScreen(
                             shapes = androidx.compose.material3.ButtonDefaults.shapes(),
                         ) {
                             if (update.checking) {
-                                LoadingIndicator(Modifier.size(24.dp))
+                                QuantaLoadingIndicator(
+                                    Modifier.size(24.dp),
+                                    color = LocalContentColor.current,
+                                )
                                 Spacer(Modifier.size(8.dp))
                             }
                             Text(if (update.checking) "Checking GitHub…" else "Check for updates")

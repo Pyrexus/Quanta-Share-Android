@@ -17,6 +17,7 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -38,7 +39,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -67,6 +67,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.quantashare.android.QuantaApplication
+import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.util.FileRules
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -143,7 +144,7 @@ fun MediaPreview(
                 .background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center,
         ) {
-            if (!source.first || !privateAccess.first) LoadingIndicator(Modifier.size(40.dp))
+            if (!source.first || !privateAccess.first) QuantaLoadingIndicator(Modifier.size(40.dp))
             else FileBadge(name, mime, large = true)
         }
         if (!thumbnail && privateAccess.first && cloudFileId != null && cloudAccess == null)
@@ -299,7 +300,7 @@ private fun MediaPreviewContent(
                     ?: if (failed) {
                         FileBadge(name, mime, large = true)
                     } else {
-                        LoadingIndicator(Modifier.size(40.dp))
+                        QuantaLoadingIndicator(Modifier.size(40.dp))
                     }
             }
             if (!thumbnail && bitmap != null)
@@ -396,7 +397,9 @@ private fun MediaPreviewContent(
                 color = MaterialTheme.colorScheme.secondaryContainer,
             ) {
                 Column(
-                    Modifier.fillMaxWidth().animateContentSize().padding(20.dp),
+                    Modifier.fillMaxWidth()
+                        .animateContentSize(tween(LocalMotion.current))
+                        .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -425,11 +428,18 @@ private fun MediaPreviewContent(
                         enabled = ready,
                         shapes = ButtonDefaults.shapes(),
                     ) {
-                        Icon(
-                            if (playing) QuantaIcons.Pause else QuantaIcons.Play,
-                            null,
-                            Modifier.size(22.dp),
-                        )
+                        if (!ready && !failed) {
+                            QuantaLoadingIndicator(
+                                Modifier.size(24.dp),
+                                color = LocalContentColor.current,
+                            )
+                        } else {
+                            Icon(
+                                if (playing) QuantaIcons.Pause else QuantaIcons.Play,
+                                null,
+                                Modifier.size(22.dp),
+                            )
+                        }
                         Text(
                             if (failed) "Audio unavailable"
                             else if (!ready) "Loading audio…"
@@ -533,7 +543,7 @@ private fun AnimatedImagePreview(
                     Modifier.padding(20.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
-            else LoadingIndicator(Modifier.size(40.dp))
+            else QuantaLoadingIndicator(Modifier.size(40.dp))
     }
 }
 
@@ -574,7 +584,7 @@ private fun TextPreview(
                 Modifier.verticalScroll(rememberScrollState()),
                 style = MaterialTheme.typography.bodySmall,
             )
-        } ?: LoadingIndicator(Modifier.align(Alignment.Center).size(40.dp))
+        } ?: QuantaLoadingIndicator(Modifier.align(Alignment.Center).size(40.dp))
     }
 }
 
@@ -716,7 +726,7 @@ private fun PdfPreview(
                 ?: error?.let {
                     Text(it, Modifier.padding(24.dp), style = MaterialTheme.typography.bodySmall)
                 }
-                ?: LoadingIndicator(Modifier.size(40.dp))
+                ?: QuantaLoadingIndicator(Modifier.size(40.dp))
         }
         if (pages > 0)
             Row(
