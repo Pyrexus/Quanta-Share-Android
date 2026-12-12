@@ -179,10 +179,14 @@ import kotlinx.coroutines.withContext
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable fun QuantaLoadingIndicator(modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.primary) {
+    if (LocalMotion.current == 0) LoadingIndicator(progress = { .5f }, modifier = modifier, color = color)
+    else LoadingIndicator(modifier = modifier, color = color)
+}
+
 @Composable fun LoadingState(label: String, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (LocalMotion.current == 0) LoadingIndicator(progress = { .5f }, modifier = Modifier.size(48.dp))
-        else LoadingIndicator(Modifier.size(48.dp))
+        QuantaLoadingIndicator(Modifier.size(48.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
