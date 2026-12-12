@@ -13,7 +13,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.widget.ImageView
-import android.widget.MediaController
 import android.widget.VideoView
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.animateContentSize
@@ -38,7 +37,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -64,6 +66,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.quantashare.android.QuantaApplication
@@ -318,40 +322,140 @@ private fun MediaPreviewContent(
         }
         kind == "Video" && !thumbnail -> {
             val player = remember(source) { VideoView(context) }
-            val controller = remember(source) { MediaController(context) }
+            var ready by remember(source) { mutableStateOf(false) }
+            var playing by remember(source) { mutableStateOf(false) }
+            var seeking by remember(source) { mutableStateOf(false) }
+            var position by remember(source) { mutableIntStateOf(0) }
+            var duration by remember(source) { mutableIntStateOf(0) }
             var failed by remember(source) { mutableStateOf(false) }
             DisposableEffect(player) {
-                player.setMediaController(controller)
-                controller.setAnchorView(player)
-                player.setVideoURI(Uri.parse(source), headers)
+                player.setOnPreparedListener {
+                    duration = it.duration.coerceAtLeast(0)
+                    ready = true
+                }
+                player.setOnCompletionListener {
+                    playing = false
+                    position = duration
+                }
                 player.setOnErrorListener { _, _, _ ->
                     failed = true
+                    ready = false
+                    playing = false
                     localFailure()
                     true
                 }
-                onDispose { player.stopPlayback() }
+                player.setVideoURI(Uri.parse(source), headers)
+                onDispose {
+                    player.setOnPreparedListener(null)
+                    player.setOnCompletionListener(null)
+                    player.setOnErrorListener(null)
+                    player.stopPlayback()
+                }
             }
-            Box(
-                Modifier.fillMaxWidth()
-                    .height(280.dp)
-                    .clip(MaterialTheme.shapes.extraLarge)
-                    .background(Color.Black),
-            ) {
-                AndroidView({ player }, Modifier.fillMaxWidth().height(280.dp))
+            // This effect is cancelled when playback pauses or the preview leaves composition.
+            LaunchedEffect(player, playing) {
+                while (playing) {
+                    if (!seeking) position = runCatching { player.currentPosition }.getOrDefault(0)
+                    delay(250)
+                }
             }
-            FilledTonalButton(
-                {
-                    player.start()
-                    controller.show(4000)
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                shapes = ButtonDefaults.shapes(),
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
-                Icon(QuantaIcons.Play, null, Modifier.size(19.dp))
-                Text(
-                    if (failed) "Try video again" else "Play video",
-                    Modifier.padding(start = 8.dp),
-                )
+                Column {
+                    Box(
+                        Modifier.fillMaxWidth().height(280.dp).background(Color.Black).semantics {
+                            contentDescription = "Video preview of $name"
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AndroidView({ player }, Modifier.fillMaxWidth().height(280.dp))
+                        if (!ready && !failed) QuantaLoadingIndicator(Modifier.size(40.dp))
+                        if (failed)
+                            Text(
+                                "Video unavailable",
+                                Modifier.padding(20.dp),
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                    }
+                    Column(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Slider(
+                            value = position.coerceIn(0, duration.coerceAtLeast(1)).toFloat(),
+                            onValueChange = {
+                                seeking = true
+                                position = it.toInt()
+                            },
+                            onValueChangeFinished = {
+                                if (ready) player.seekTo(position)
+                                seeking = false
+                            },
+                            valueRange = 0f..duration.coerceAtLeast(1).toFloat(),
+                            enabled = ready && duration > 0 && !failed,
+                            modifier =
+                                Modifier.semantics {
+                                    contentDescription = "Video playback position"
+                                    stateDescription =
+                                        "${mediaTime(position)} of ${mediaTime(duration)}"
+                                },
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                mediaTime(position),
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FilledTonalIconButton(
+                                onClick = {
+                                    if (failed) {
+                                        failed = false
+                                        ready = false
+                                        position = 0
+                                        player.setVideoURI(Uri.parse(source), headers)
+                                    } else if (playing) {
+                                        player.pause()
+                                        playing = false
+                                    } else {
+                                        if (duration > 0 && position >= duration) {
+                                            position = 0
+                                            player.seekTo(0)
+                                        }
+                                        player.start()
+                                        playing = true
+                                    }
+                                },
+                                shapes = IconButtonDefaults.shapes(),
+                                modifier = Modifier.size(56.dp),
+                                enabled = ready || failed,
+                            ) {
+                                Icon(
+                                    if (failed) QuantaIcons.Refresh
+                                    else if (playing) QuantaIcons.Pause else QuantaIcons.Play,
+                                    if (failed) "Retry video"
+                                    else if (playing) "Pause video" else "Play video",
+                                    Modifier.size(28.dp),
+                                )
+                            }
+                            Text(
+                                mediaTime(duration),
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelMedium,
+                                textAlign = TextAlign.End,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
         }
         kind == "Audio" && !thumbnail -> {
