@@ -413,16 +413,22 @@ fun QuantaApp(
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         { actions.resolveDuplicates(true) },
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("duplicates.copy"),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("duplicates.copy"),
+                        shapes = ButtonDefaults.shapes(),
                         enabled = !ui.incomingSubmitting,
                     ) {
                         Text("Upload copies")
                     }
                     FilledTonalButton(
                         { actions.resolveDuplicates(false) },
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("duplicates.existing"),
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("duplicates.existing"),
+                        shapes = ButtonDefaults.shapes(),
                         enabled = !ui.incomingSubmitting,
                     ) {
                         Text("Use existing")
