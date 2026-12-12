@@ -45,7 +45,7 @@ jobs:
             node scripts/verify-firebase.mjs app/google-services.json
           fi
       - name: Install Android platform
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0"'
       - name: Prepare release signing on main
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
@@ -132,7 +132,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Build device-test APKs before starting the emulator
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0"
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -Pkotlin.compiler.execution.strategy=in-process --console=plain
       - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:

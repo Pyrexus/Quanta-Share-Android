@@ -23,12 +23,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -57,6 +59,7 @@ import app.quantashare.android.ui.PendingSave
 import app.quantashare.android.ui.QuantaApp
 import app.quantashare.android.ui.QuantaIcons
 import app.quantashare.android.ui.QuantaViewModel
+import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.ui.theme.LocalOled
 import app.quantashare.android.ui.theme.QuantaTheme
 import app.quantashare.android.util.FileRules
@@ -120,6 +123,7 @@ class MainActivity : FragmentActivity() {
         if (result.resultCode == RESULT_OK) authenticated() else authenticationError.value = "Authentication cancelled. Unlock whenever you’re ready."
     }
 
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingPicker = savedInstanceState?.getString("pending_picker").orEmpty()
@@ -167,16 +171,19 @@ class MainActivity : FragmentActivity() {
                     Box(Modifier.fillMaxSize()) {
                         if (!ready) Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
                             Text("Quanta Share", style = MaterialTheme.typography.headlineMedium)
-                            CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
+                            if (LocalMotion.current == 0) LoadingIndicator(progress = { .5f }, modifier = Modifier.size(56.dp))
+                            else LoadingIndicator(Modifier.size(56.dp), color = MaterialTheme.colorScheme.primary)
                         } else if (locked) Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
-                            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) { Icon(QuantaIcons.Lock, null, Modifier.padding(25.dp).size(38.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
-                            Text("Your corner.\nYour key.", style = MaterialTheme.typography.headlineLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer) { Icon(QuantaIcons.Lock, null, Modifier.padding(25.dp).size(38.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                            Text("Quanta Share is locked", style = MaterialTheme.typography.headlineLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             Text("Unlock to see your files and saved links.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             authError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
-                            Button({ authenticate("unlock") }, Modifier.fillMaxWidth().height(54.dp).testTag("lock.unlock")) { Text("Unlock Quanta Share") }
+                            Button({ authenticate("unlock") }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("lock.unlock"), shapes = ButtonDefaults.shapes()) { Text("Unlock Quanta Share") }
                             if (!lockAvailable) TextButton({ openExternal(Intent(Settings.ACTION_SECURITY_SETTINGS)) }) { Text("Set up a device screen lock") }
                         } else QuantaApp(state, ui, actions(), lockAvailable, historyError)
-                        if (!locked) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 96.dp))
+                        if (!locked) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 104.dp)) { data ->
+                            Snackbar(data, shape = MaterialTheme.shapes.large)
+                        }
                     }
                 }
             }
