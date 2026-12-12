@@ -1,20 +1,21 @@
 package app.quantashare.android.ui
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import app.quantashare.android.ui.theme.LocalMotion
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -27,25 +28,22 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,9 +57,6 @@ import app.quantashare.android.data.TransferRecord
 import app.quantashare.android.data.TransferStatus
 import app.quantashare.android.util.FileRules
 import app.quantashare.android.util.BrandedQr
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.MultiFormatWriter
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -78,23 +73,18 @@ import kotlinx.coroutines.withContext
         }
     }
     val colors = MaterialTheme.colorScheme
-    LazyVerticalGrid(if (view == "grid") GridCells.Adaptive(130.dp) else GridCells.Fixed(1), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyVerticalGrid(if (view == "grid") GridCells.Adaptive(130.dp) else GridCells.Fixed(1), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Eyebrow("YOUR LINKS. YOUR LITTLE CORNER.", QuantaIcons.Library)
-                Text("Keep the good stuff.", style = MaterialTheme.typography.headlineLarge)
-                Text("${complete.size} saved file${if (complete.size == 1) "" else "s"}. Private to this device.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text("This device", style = MaterialTheme.typography.headlineLarge)
+                Text("${complete.size} saved file${if (complete.size == 1) "" else "s"}", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 Spacer(Modifier.height(5.dp))
-                OutlinedTextField(search, { search = it.take(220) }, Modifier.fillMaxWidth().testTag("library.search"), placeholder = { Text("Find a file…") },
-                    leadingIcon = { Icon(QuantaIcons.Search, null) }, singleLine = true, shape = RoundedCornerShape(18.dp),
-                    trailingIcon = if (search.isNotEmpty()) { { IconButton({ search = "" }) { Icon(QuantaIcons.Close, "Clear search") } } } else null)
+                FileSearchField(search, { search = it }, Modifier.testTag("library.search"))
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("All files", "Favorites", "Images", "Videos", "Documents")) { label -> FilterChip(filter == label, { filter = label }, label = { Text(label) }) }
-                }
+                FileFilterRow(listOf("All files", "Favorites", "Images", "Videos", "Documents"), filter) { filter = it }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("${visible.size} file${if (visible.size == 1) "" else "s"}", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                     FileViewMenu(view, changeView)
@@ -102,16 +92,16 @@ import kotlinx.coroutines.withContext
             }
         }
         if (visible.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            EmptyState(if (complete.isEmpty()) "A fresh start" else "No matching files", if (complete.isEmpty()) "Share your first file and its link will be waiting here next time." else "Try another name or choose a different filter.", QuantaIcons.Library,
+            EmptyState(if (complete.isEmpty()) "No saved files" else "No matching files", if (complete.isEmpty()) "Completed transfers will appear here." else "Try another name or choose a different filter.", QuantaIcons.Library,
                 action = if (complete.isEmpty()) { { TextButton(choose) { Text("Choose files") } } } else null)
         }
         items(visible, key = { it.id }) { record ->
-            Card(onClick = { details(record.id) }, Modifier.fillMaxWidth().testTag("library.file.${record.id}"), shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow), border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .65f))) {
-                if (view == "grid") Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Card(onClick = { details(record.id) }, Modifier.fillMaxWidth().animateItem().testTag("library.file.${record.id}"), shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
+                if (view == "grid") Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                         FileBadge(record.name, record.mime)
-                        IconButton({ favorite(record.id) }, Modifier.size(48.dp)) { Icon(QuantaIcons.Star, if (record.favorite) "Unfavorite ${record.name}" else "Favorite ${record.name}", tint = if (record.favorite) colors.primary else colors.onSurfaceVariant, modifier = Modifier.size(19.dp)) }
+                        FilledTonalIconToggleButton(record.favorite, { favorite(record.id) }, Modifier.size(48.dp)) { Icon(QuantaIcons.Star, if (record.favorite) "Unfavorite ${record.name}" else "Favorite ${record.name}", tint = if (record.favorite) colors.primary else colors.onSurfaceVariant, modifier = Modifier.size(19.dp)) }
                     }
                     Text(record.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -126,7 +116,7 @@ import kotlinx.coroutines.withContext
                         Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         if (view == "details") Text("${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(record.createdAt))} · ${if (record.kind == TransferKind.UPLOAD) "Ready to share" else "Saved to device"}", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                     }
-                    IconButton({ favorite(record.id) }) { Icon(QuantaIcons.Star, if (record.favorite) "Unfavorite ${record.name}" else "Favorite ${record.name}", Modifier.size(19.dp), tint = if (record.favorite) colors.primary else colors.onSurfaceVariant) }
+                    FilledTonalIconToggleButton(record.favorite, { favorite(record.id) }) { Icon(QuantaIcons.Star, if (record.favorite) "Unfavorite ${record.name}" else "Favorite ${record.name}", Modifier.size(19.dp), tint = if (record.favorite) colors.primary else colors.onSurfaceVariant) }
                 }
             }
         }
@@ -136,19 +126,19 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable fun FileDetailsSheet(record: TransferRecord, dismiss: () -> Unit, actions: AppActions, remove: (String) -> Unit) {
     var preview by remember(record.id) { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow, shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).animateContentSize(tween(LocalMotion.current)).padding(start = 24.dp, end = 24.dp, bottom = 30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Surface(onClick = { preview = !preview }, shape = RoundedCornerShape(22.dp), color = Color.Transparent) { FileBadge(record.name, record.mime, large = true) }
             Text(record.name, style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.testTag("details.name"))
             Text("${FileRules.size(record.size)} · ${FileRules.kind(record.name, record.mime)} · ${DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(record.createdAt))}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilledTonalButton({ preview = !preview }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) { Icon(if (preview) QuantaIcons.Close else QuantaIcons.Play, null, Modifier.size(19.dp)); Text(if (preview) "Close preview" else "Preview file", Modifier.padding(start = 9.dp)) }
+            FilledTonalButton({ preview = !preview }, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(28.dp)) { Icon(if (preview) QuantaIcons.Close else QuantaIcons.Play, null, Modifier.size(19.dp)); Text(if (preview) "Close preview" else "Preview file", Modifier.padding(start = 9.dp)) }
             if (preview) MediaPreview(record.name, record.mime, record.size, record.shareToken, if (record.kind == TransferKind.DOWNLOAD) record.destinationUri else record.localUri)
             val shareUrl = if (record.batchId != null && record.collectionUrl == null) null else if (record.collectionUrl != null) record.collectionShortUrl ?: record.collectionUrl
                 else record.shortUrl ?: record.shareUrl
             if (record.batchId != null && record.collectionUrl == null) NoticeCard("Your file is uploaded. The collection link appears when every file is ready.", action = { TextButton(actions.refreshCloud) { Text("Refresh") } })
             shareUrl?.let { url ->
-                if (record.collectionUrl != null) Eyebrow("ONE LINK FOR YOUR COLLECTION", QuantaIcons.Grid)
-                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                if (record.collectionUrl != null) Eyebrow("Collection link", QuantaIcons.Grid)
+                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Row(Modifier.padding(start = 15.dp, end = 3.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(QuantaIcons.Link, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
                         Text(url, Modifier.weight(1f).padding(horizontal = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
@@ -161,14 +151,14 @@ import kotlinx.coroutines.withContext
                 }
                 QrShareCard(url) { actions.saveQr(url) }
                 if (record.collectionUrl != null) TextButton({ dismiss(); actions.openReceive(url) }) { Text("View collection") }
-                Text("Anyone with this link or QR code can download the file. Share it thoughtfully.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text("Anyone with this link or QR code can download the file. Keep the link private.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 if (record.kind == TransferKind.UPLOAD) OutlinedButton({ dismiss(); actions.openReceive(record.shareUrl ?: url) }, Modifier.fillMaxWidth().height(50.dp)) { Icon(QuantaIcons.Download, null, Modifier.size(18.dp)); Spacer(Modifier.size(9.dp)); Text("Download a copy") }
             }
             if (record.kind == TransferKind.DOWNLOAD && record.destinationUri != null) Button({ actions.openFile(record) }, Modifier.fillMaxWidth().height(52.dp)) { Icon(QuantaIcons.External, null, Modifier.size(18.dp)); Spacer(Modifier.size(9.dp)); Text("Open saved file") }
             record.sha256?.let { sha ->
-                Surface(Modifier.fillMaxWidth(), RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                Surface(Modifier.fillMaxWidth(), RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Eyebrow("VERIFIED WITH SHA-256", QuantaIcons.Shield)
+                        Eyebrow("SHA-256 verified", QuantaIcons.Shield)
                         Text(sha, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -181,11 +171,11 @@ import kotlinx.coroutines.withContext
     }
 }
 @Composable fun QrShareCard(url: String, save: () -> Unit) {
-    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("Scan to open", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             QrCode(url)
-            FilledTonalButton(save, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+            FilledTonalButton(save, Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(24.dp)) {
                 Icon(QuantaIcons.Download, null, Modifier.size(18.dp)); Spacer(Modifier.size(9.dp)); Text("Save QR image")
             }
         }
@@ -198,5 +188,5 @@ import kotlinx.coroutines.withContext
             BrandedQr.create(url)
         }
     }
-    bitmap?.let { Image(it.asImageBitmap(), "QR code for this private file link", Modifier.size(196.dp).clip(RoundedCornerShape(20.dp)).background(Color.White)) }
+    bitmap?.let { Image(it.asImageBitmap(), "QR code for this private file link", Modifier.size(196.dp).clip(RoundedCornerShape(20.dp)).background(Color.White)) } ?: LoadingState("Creating QR code")
 }

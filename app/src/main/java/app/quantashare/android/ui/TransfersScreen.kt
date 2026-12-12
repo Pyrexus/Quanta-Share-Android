@@ -1,8 +1,8 @@
 package app.quantashare.android.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,17 +17,19 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -47,7 +49,7 @@ fun TransferRecord.statusLabel(): String = when (status) {
     TransferStatus.VERIFYING -> if (kind == TransferKind.UPLOAD) "Finishing your upload" else "Verifying download"
     TransferStatus.DOWNLOADING -> "Downloading securely"
     TransferStatus.SAVING -> "Saving to your folder"
-    TransferStatus.PAUSED -> "Paused · ready when you are"
+    TransferStatus.PAUSED -> "Paused"
     TransferStatus.FAILED -> "Needs your attention"
     TransferStatus.CANCELLING -> "Confirming cancellation"
     TransferStatus.CANCELLED -> "Cancelled"
@@ -55,7 +57,7 @@ fun TransferRecord.statusLabel(): String = when (status) {
 }
 @Composable fun CompactTransfer(record: TransferRecord, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Card(onClick = onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow), border = BorderStroke(1.dp, colors.outlineVariant)) {
+    Card(onClick = onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             FileBadge(record.name, record.mime)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -73,19 +75,19 @@ fun TransferRecord.statusLabel(): String = when (status) {
     val visible = records.filter { when (filter) { "In progress" -> it.status != TransferStatus.COMPLETE && it.status != TransferStatus.CANCELLED; "Finished" -> it.status == TransferStatus.COMPLETE || it.status == TransferStatus.CANCELLED; else -> true } }
     LazyColumn(contentPadding = PaddingValues(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Eyebrow("EVERY BYTE, IN THE RIGHT DIRECTION", QuantaIcons.Transfers)
-                Text("On the move.", style = MaterialTheme.typography.headlineLarge)
-                Text("Real progress. Easy pause. Pick up where you left off.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text("Transfers", style = MaterialTheme.typography.headlineLarge)
         }
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("All", "In progress", "Finished")) { label -> FilterChip(filter == label, { filter = label }, label = { Text(label) }) }
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                val filters = listOf("All", "In progress", "Finished")
+                filters.forEachIndexed { index, label ->
+                    SegmentedButton(selected = filter == label, onClick = { filter = label }, shape = SegmentedButtonDefaults.itemShape(index, filters.size),
+                        label = { Text(if (label == "In progress") "Active" else label) })
+                }
             }
         }
         if (visible.isEmpty()) item {
-            EmptyState("Nothing on the move", "Your uploads and downloads will appear here, with controls that keep you in charge.", QuantaIcons.Transfers, action = { TextButton(choose) { Text("Share a file") } })
+            EmptyState("No transfers", "Your uploads and downloads will appear here.", QuantaIcons.Transfers, action = { TextButton(choose) { Text("Share a file") } })
         }
         items(visible.groupBy { it.batchId ?: it.id }.values.toList(), key = { it.first().batchId ?: it.first().id }) { rows ->
             val source = rows.firstOrNull { it.collectionUrl != null } ?: rows.first()
@@ -94,18 +96,20 @@ fun TransferRecord.statusLabel(): String = when (status) {
                 status = rows.firstOrNull { it.status.running }?.status ?: rows.firstOrNull { it.status == TransferStatus.QUEUED }?.status
                     ?: rows.firstOrNull { it.status == TransferStatus.FAILED }?.status ?: if (rows.all { it.status == TransferStatus.COMPLETE }) TransferStatus.COMPLETE else source.status)
             TransferCard(record, { rows.forEach { row -> pause(row.id) } }, { rows.forEach { row -> resume(row.id) } }, { rows.forEach { row -> cancel(row.id) } },
-                details, saveElsewhere, { rows.forEach { row -> remove(row.id) } })
+                details, saveElsewhere, { rows.forEach { row -> remove(row.id) } }, modifier = Modifier.animateItem())
         }
         if (records.isNotEmpty()) item { Text("Android may pause transfers to protect battery or storage. Unfinished uploads can expire; your published links have no scheduled expiry.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) }
     }
 }
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable private fun TransferCard(record: TransferRecord, pause: (String) -> Unit, resume: (String) -> Unit,
-    cancel: (String) -> Unit, details: (String) -> Unit, saveElsewhere: (TransferRecord) -> Unit, remove: (String) -> Unit) {
+    cancel: (String) -> Unit, details: (String) -> Unit, saveElsewhere: (TransferRecord) -> Unit, remove: (String) -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val target = if (record.size > 0) (record.progressBytes.toDouble() / record.size).toFloat().coerceIn(0f, 1f) else 0f
-    val progress by animateFloatAsState(target, tween(LocalMotion.current), label = "Transfer progress")
-    Card(Modifier.fillMaxWidth().testTag("transfer.${record.id}"), shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow), border = BorderStroke(1.dp, colors.outlineVariant)) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+    val motion = LocalMotion.current
+    val progress by animateFloatAsState(target, tween(motion), label = "Transfer progress")
+    Card(modifier.fillMaxWidth().animateContentSize(tween(LocalMotion.current)).testTag("transfer.${record.id}"), shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = if (record.status == TransferStatus.FAILED) colors.errorContainer else colors.surfaceContainerLow)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
                 FileBadge(record.name, record.mime)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -115,8 +119,8 @@ fun TransferRecord.statusLabel(): String = when (status) {
                 if (record.status == TransferStatus.COMPLETE) Icon(QuantaIcons.Check, "Complete", tint = colors.primary, modifier = Modifier.size(22.dp))
             }
             if (record.status.running || record.status == TransferStatus.QUEUED) {
-                if (record.status in setOf(TransferStatus.VERIFYING, TransferStatus.QUEUED) || record.size <= 0) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                if (record.status in setOf(TransferStatus.VERIFYING, TransferStatus.QUEUED) || record.size <= 0) LinearWavyProgressIndicator(Modifier.fillMaxWidth(), amplitude = if (LocalMotion.current == 0) 0f else 1f, waveSpeed = if (LocalMotion.current == 0) 0.dp else 28.dp)
+                else LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), amplitude = { if (motion == 0) 0f else 1f }, waveSpeed = if (LocalMotion.current == 0) 0.dp else 28.dp)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(record.statusLabel(), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = if (record.status == TransferStatus.FAILED) colors.error else colors.onSurfaceVariant)
@@ -130,11 +134,11 @@ fun TransferRecord.statusLabel(): String = when (status) {
                 }
             }
             record.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (record.status == TransferStatus.FAILED) colors.error else colors.onSurfaceVariant) }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (record.status.pending && record.status != TransferStatus.CANCELLING) item { TextButton({ pause(record.id) }) { Icon(QuantaIcons.Pause, null, Modifier.size(16.dp)); Spacer(Modifier.size(6.dp)); Text("Pause") } }
-                if (record.canResume) item { TextButton({ resume(record.id) }, Modifier.testTag("resume.${record.id}")) { Icon(QuantaIcons.Play, null, Modifier.size(16.dp)); Spacer(Modifier.size(6.dp)); Text("Resume") } }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (record.status.pending && record.status != TransferStatus.CANCELLING) item { FilledTonalButton({ pause(record.id) }) { Icon(QuantaIcons.Pause, null, Modifier.size(16.dp)); Spacer(Modifier.size(6.dp)); Text("Pause") } }
+                if (record.canResume) item { FilledTonalButton({ resume(record.id) }, Modifier.testTag("resume.${record.id}")) { Icon(QuantaIcons.Play, null, Modifier.size(16.dp)); Spacer(Modifier.size(6.dp)); Text("Resume") } }
                 if (record.kind == TransferKind.DOWNLOAD && record.status in setOf(TransferStatus.FAILED, TransferStatus.PAUSED) && record.cacheReady) item { TextButton({ saveElsewhere(record) }) { Text("Save elsewhere") } }
-                if (record.status == TransferStatus.COMPLETE) item { TextButton({ details(record.id) }, enabled = record.batchId == null || record.collectionUrl != null) { Icon(QuantaIcons.Link, null, Modifier.size(16.dp)); Spacer(Modifier.size(6.dp)); Text(if (record.kind == TransferKind.UPLOAD) "Share link" else "View file") } }
+                if (record.status == TransferStatus.COMPLETE) item { FilledTonalButton({ details(record.id) }, enabled = record.batchId == null || record.collectionUrl != null) { Icon(QuantaIcons.Link, null, Modifier.size(16.dp)); Spacer(Modifier.size(6.dp)); Text(if (record.kind == TransferKind.UPLOAD) "Share link" else "View file") } }
                 if (record.status !in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED)) item { TextButton({ cancel(record.id) }, enabled = record.status != TransferStatus.CANCELLING) { Text("Cancel", color = colors.error) } }
                 if (record.status in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED)) item { TextButton({ remove(record.id) }) { Text("Remove", color = colors.onSurfaceVariant) } }
             }
