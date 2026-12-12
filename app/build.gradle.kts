@@ -22,7 +22,9 @@ fun signingValue(name: String): String? = System.getenv(name) ?: signingProperti
 
 android {
     namespace = "app.quantashare.android"
-    compileSdk = 36
+    // Compose 1.13 / Material 3 Expressive require API 37.1 for compilation only.
+    compileSdk = 37
+    compileSdkMinor = 1
     defaultConfig {
         applicationId = "app.quantashare.android"
         minSdk = 26

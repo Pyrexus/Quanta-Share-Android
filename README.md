@@ -27,7 +27,7 @@ Quanta Share is a native Android client for sharing original files and managing 
 | **◈ Native previews** | Inspect images, GIFs, video, audio, multipage PDFs, and text. Export branded QR cards for your links. |
 | **↓ Verified downloads** | Download bounded ranges and check SHA-256 before saving the file to your chosen destination. |
 | **⟳ App updates** | Receive release notifications, download with Android Download Manager, and open the package installer after verification. |
-| **◐ Android-first design** | Jetpack Compose, Material 3, Sora and Inter, readable light mode, OLED dark mode, and optional device or biometric lock. |
+| **◐ Android-first design** | Jetpack Compose, Material 3 Expressive, Google Sans Flex, dynamic colour, readable light mode, OLED dark mode, and optional device or biometric lock. |
 
 ## A closer look
 
