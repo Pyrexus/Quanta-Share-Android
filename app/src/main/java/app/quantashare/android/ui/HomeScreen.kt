@@ -58,7 +58,9 @@ fun HomeScreen(
             .filter { it.status == TransferStatus.COMPLETE && it.kind == TransferKind.UPLOAD }
             .distinctBy { it.batchId ?: it.id }
             .take(3)
-    RefreshableContent(service.checking, refresh, Modifier.fillMaxSize()) {
+    // The initial availability check runs in the background. Reserve the overlay for refreshes.
+    val refreshing = service.checking && (service.available != null || service.message != null)
+    RefreshableContent(refreshing, refresh, Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 28.dp),
@@ -75,29 +77,38 @@ fun HomeScreen(
             item {
                 GlassPanel(Modifier.fillMaxWidth()) {
                     Column(
-                        Modifier.padding(24.dp),
+                        Modifier.padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         UploadEmblem(Modifier.fillMaxWidth().height(112.dp))
-                        Text("Share files", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
                         Text(
-                            "Choose files to create a shareable link.",
+                            "Share files",
+                            style = MaterialTheme.typography.headlineMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            "Create a link to one file or a collection.",
                             textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                         )
-                        Spacer(Modifier.height(6.dp))
                         Button(
                             onClick = choose,
                             shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("home.choose"),
+                            modifier =
+                                Modifier.fillMaxWidth().padding(top = 8.dp)
+                                    .heightIn(min = 56.dp).testTag("home.choose"),
                             enabled = service.available != false,
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                         ) {
                             Icon(QuantaIcons.Upload, null, Modifier.size(20.dp))
                             Spacer(Modifier.size(10.dp))
-                            Text("Choose files", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Choose files",
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
                             Spacer(Modifier.size(8.dp))
                             Icon(QuantaIcons.Arrow, null, Modifier.size(19.dp))
                         }
@@ -142,7 +153,7 @@ fun HomeScreen(
                                     color = colors.onTertiaryContainer,
                                 )
                                 Text(
-                                    "Preview a file or save a verified copy.",
+                                    "Preview or save a verified copy.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onTertiaryContainer,
                                 )
@@ -220,11 +231,24 @@ fun HomeScreen(
             }
             if (recent.isEmpty())
                 item {
-                    EmptyState(
-                        "No recent links",
-                        "Shared file links will appear here.",
-                        QuantaIcons.Link,
-                    )
+                    Surface(
+                        Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = colors.surfaceContainerLow,
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Icon(QuantaIcons.Link, null, Modifier.size(24.dp), tint = colors.primary)
+                            Text(
+                                "Links you create will appear here.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             else
                 items(recent, key = { it.id }) { record ->

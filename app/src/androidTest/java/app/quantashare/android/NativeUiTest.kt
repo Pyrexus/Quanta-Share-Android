@@ -1,13 +1,18 @@
 package app.quantashare.android
 
 import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -50,6 +55,9 @@ class NativeUiTest {
         screenshot("home-soft")
         openAppearance()
         screenshot("appearance")
+        compose.onNodeWithTag("settings.glass.off").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("settings.motion").performScrollTo().performClick().assertIsOn()
+        screenshot("appearance-solid")
         val choices = listOf("theme.oled", "palette.lagoon", "font.serif", "glass.clear")
         for (choice in choices) {
             compose.onNodeWithTag("settings.$choice").performScrollTo().performClick()
@@ -65,6 +73,7 @@ class NativeUiTest {
         for (choice in choices) {
             compose.onNodeWithTag("settings.$choice").performScrollTo().assertIsSelected()
         }
+        compose.onNodeWithTag("settings.motion").performScrollTo().assertIsOn()
         compose.onNodeWithTag("appearance.back").performClick()
         compose.onNodeWithTag("settings.list").assertIsDisplayed()
         compose.onNodeWithTag("nav.home").performClick()
@@ -73,15 +82,18 @@ class NativeUiTest {
 
         openAppearance()
         compose.onNodeWithTag("appearance.reset").performClick()
+        compose.waitUntil(5_000) { graph.repository.state.value.preferences.theme == AppTheme.SYSTEM }
+        compose.onNodeWithTag("settings.theme.system").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("settings.font.flex").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("settings.glass.soft").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("settings.motion").performScrollTo().assertIsOff()
     }
 
     private fun screenshot(name: String) {
         compose.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val directory = File(instrumentation.targetContext.getExternalFilesDir(null), "ui-validation").apply { mkdirs() }
-        val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         try {
             File(directory, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         } finally {

@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -43,15 +44,17 @@ internal fun GlassPanel(
     val dark = LocalOled.current
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(radius)
-    val rim = Brush.linearGradient(
-        listOf(
-            Color.White.copy(alpha = if (dark) .38f else .98f),
-            colors.primary.copy(alpha = .12f),
-            colors.tertiary.copy(alpha = .26f),
-            Color.White.copy(alpha = if (dark) .22f else .85f),
-        ),
-    )
-    val edge = if (glass == Glass.OFF) Modifier else Modifier.border(1.dp, rim, shape)
+    val edge = if (glass == Glass.OFF) Modifier else {
+        val rim = Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = if (dark) .48f else .98f),
+                colors.primary.copy(alpha = .15f),
+                colors.tertiary.copy(alpha = .28f),
+                Color.White.copy(alpha = if (dark) .32f else .88f),
+            ),
+        )
+        Modifier.border(1.dp, rim, shape)
+    }
     Box(modifier.clip(shape).background(colors.surfaceContainerLow).then(edge)) {
         if (glass != Glass.OFF) {
             val soft = glass == Glass.SOFT
@@ -60,19 +63,23 @@ internal fun GlassPanel(
                 Modifier.refract(radius)
             } else Modifier
             val frost = if (soft && Build.VERSION.SDK_INT >= 31) Modifier.blur(7.dp) else Modifier
+            // Tint with container colours in daylight to keep the reflections bright.
+            val primary = if (dark) colors.primary else lerp(colors.primaryContainer, colors.primary, .24f)
+            val accent = if (dark) colors.tertiary else lerp(colors.tertiaryContainer, colors.tertiary, .24f)
             Canvas(Modifier.matchParentSize().then(lens).then(frost)) {
                 val w = size.width
                 val h = size.height
-                val opacity = if (soft) .16f else .24f
+                val opacity = if (soft) .16f else .23f
+                val intensity = if (dark) opacity else opacity * 2.6f
                 drawRect(
                     Brush.radialGradient(
-                        listOf(colors.primary.copy(alpha = opacity), Color.Transparent),
+                        listOf(primary.copy(alpha = intensity), primary.copy(alpha = 0f)),
                         center = Offset(w * light.value, h * .14f), radius = w * .65f,
                     ),
                 )
                 drawRect(
                     Brush.radialGradient(
-                        listOf(colors.tertiary.copy(alpha = opacity), Color.Transparent),
+                        listOf(accent.copy(alpha = intensity), accent.copy(alpha = 0f)),
                         center = Offset(w * .95f, h * .8f), radius = w * .55f,
                     ),
                 )
@@ -86,7 +93,10 @@ internal fun GlassPanel(
                 drawPath(
                     wave,
                     Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = if (dark) .09f else .54f), colors.surface.copy(alpha = .7f)),
+                        listOf(
+                            Color.White.copy(alpha = if (dark) .10f else .52f),
+                            colors.surface.copy(alpha = if (dark) .46f else .65f),
+                        ),
                     ),
                 )
             }
@@ -111,8 +121,7 @@ private const val LENS = """
         float2 samplePoint = pos - normal * radius * rim * 0.32;
         half4 color = backdrop.eval(samplePoint);
         float glint = abs(dot(normal, float2(0.6, 0.8))) * rim;
-        color.rgb = mix(color.rgb, half3(color.a), half(glint * glint * 0.44));
-        return color;
+        return mix(color, half4(1.0), half(glint * glint * 0.20));
     }
 """
 

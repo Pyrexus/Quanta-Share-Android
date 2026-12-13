@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,14 +23,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -88,21 +92,25 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
                 Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.titleLarge,
             )
-            TextButton(
-                onClick = {
-                    update(Appearance())
-                    onTheme(AppTheme.SYSTEM)
-                },
-                modifier = Modifier.testTag("appearance.reset"),
-            ) { Text("Reset") }
+            val reset = {
+                update(Appearance())
+                onTheme(AppTheme.SYSTEM)
+            }
+            if (LocalDensity.current.fontScale > 1.2f) {
+                IconButton(reset, Modifier.testTag("appearance.reset")) {
+                    Icon(QuantaIcons.Refresh, "Reset appearance")
+                }
+            } else {
+                TextButton(reset, Modifier.testTag("appearance.reset")) { Text("Reset") }
+            }
         }
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             GlassPanel(Modifier.fillMaxWidth()) {
                 Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -114,7 +122,7 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    UploadEmblem(Modifier.size(100.dp, 80.dp))
+                    if (LocalDensity.current.fontScale < 1.5f) UploadEmblem(Modifier.size(100.dp, 80.dp))
                 }
             }
             OptionGroup("Theme") {
@@ -130,7 +138,7 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
                     ) { Icon(icon, null, Modifier.size(24.dp)) }
                 }
             }
-            OptionGroup("Colours", look.palette.label) {
+            OptionGroup("Colours", look.palette.label, swatches = true) {
                 Palette.entries.forEach { palette ->
                     if (palette != Palette.WALLPAPER || Build.VERSION.SDK_INT >= 31) {
                         val selected = look.palette == palette
@@ -211,7 +219,8 @@ private fun PaletteSample(palette: Palette) {
 private fun OptionGroup(
     title: String,
     value: String? = null,
-    content: @Composable androidx.compose.foundation.layout.FlowRowScope.() -> Unit,
+    swatches: Boolean = false,
+    content: @Composable FlowRowScope.() -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -227,6 +236,7 @@ private fun OptionGroup(
         }
         FlowRow(
             Modifier.fillMaxWidth().selectableGroup(),
+            maxItemsInEachRow = if (!swatches && LocalDensity.current.fontScale > 1.5f) 1 else Int.MAX_VALUE,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             content = content,
@@ -254,7 +264,7 @@ private fun Option(
         contentAlignment = Alignment.Center,
     ) {
         val ink = if (selected) colors.onPrimaryContainer else colors.onSurface
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides ink) {
+        CompositionLocalProvider(LocalContentColor provides ink) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
