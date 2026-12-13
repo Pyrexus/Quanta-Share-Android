@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,9 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -60,7 +61,7 @@ fun TransferRecord.statusLabel(): String =
         TransferStatus.COMPLETE ->
             if (kind == TransferKind.UPLOAD && batchId != null && collectionUrl == null)
                 "Creating your batch link"
-            else if (kind == TransferKind.UPLOAD) "Link ready · no scheduled expiry"
+            else if (kind == TransferKind.UPLOAD) "Link ready"
             else "Verified and saved"
     }
 
@@ -88,14 +89,16 @@ fun CompactTransfer(record: TransferRecord, onClick: () -> Unit) {
                 )
                 Text(
                     "${FileRules.size(record.size)} · ${record.statusLabel()}",
-                    maxLines = 2,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
             }
             Icon(
-                if (record.status == TransferStatus.COMPLETE) QuantaIcons.Link
-                else QuantaIcons.Chevron,
+                when {
+                    record.status != TransferStatus.COMPLETE -> QuantaIcons.Chevron
+                    record.kind == TransferKind.UPLOAD -> QuantaIcons.Link
+                    else -> QuantaIcons.Check
+                },
                 null,
                 Modifier.size(20.dp),
                 tint = colors.primary,
@@ -190,7 +193,7 @@ fun TransfersScreen(
         if (records.isNotEmpty())
             item {
                 Text(
-                    "Android may pause transfers to protect battery or storage. Unfinished uploads can expire; your published links have no scheduled expiry.",
+                    "Android may pause transfers to protect battery or storage. Unfinished uploads can expire.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
@@ -212,6 +215,8 @@ private fun TransferCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val failed = record.status == TransferStatus.FAILED
+    val detailColor = if (failed) colors.onErrorContainer else colors.onSurfaceVariant
     val target =
         if (record.size > 0)
             (record.progressBytes.toDouble() / record.size).toFloat().coerceIn(0f, 1f)
@@ -226,9 +231,7 @@ private fun TransferCard(
         shape = RoundedCornerShape(28.dp),
         colors =
             CardDefaults.cardColors(
-                containerColor =
-                    if (record.status == TransferStatus.FAILED) colors.errorContainer
-                    else colors.surfaceContainerLow,
+                containerColor = if (failed) colors.errorContainer else colors.surfaceContainerLow,
             ),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -247,7 +250,7 @@ private fun TransferCard(
                     Text(
                         "${if (record.kind == TransferKind.UPLOAD) "Upload" else "Download"} · ${FileRules.size(record.size)}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
+                        color = detailColor,
                     )
                 }
                 if (record.status == TransferStatus.COMPLETE)
@@ -276,14 +279,16 @@ private fun TransferCard(
                         waveSpeed = if (LocalMotion.current == 0) 0.dp else 28.dp,
                     )
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     record.statusLabel(),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.labelMedium,
-                    color =
-                        if (record.status == TransferStatus.FAILED) colors.error
-                        else colors.onSurfaceVariant,
+                    color = detailColor,
                 )
                 if (
                     record.status.running &&
@@ -305,10 +310,15 @@ private fun TransferCard(
                         ((record.size - record.progressBytes).coerceAtLeast(0) /
                             record.bytesPerSecond)
                     else -1
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         if (record.bytesPerSecond > 0) "${FileRules.size(record.bytesPerSecond)}/s"
                         else "Measuring speed…",
+                        modifier = Modifier.padding(end = 8.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.primary,
                     )
@@ -326,65 +336,67 @@ private fun TransferCard(
                 Text(
                     it,
                     style = MaterialTheme.typography.bodySmall,
-                    color =
-                        if (record.status == TransferStatus.FAILED) colors.error
-                        else colors.onSurfaceVariant,
+                    color = detailColor,
                 )
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 if (record.status.pending && record.status != TransferStatus.CANCELLING)
-                    item {
-                        FilledTonalButton({ pause(record.id) }) {
-                            Icon(QuantaIcons.Pause, null, Modifier.size(16.dp))
-                            Spacer(Modifier.size(6.dp))
-                            Text("Pause")
-                        }
+                    FilledTonalButton({ pause(record.id) }) {
+                        Icon(QuantaIcons.Pause, null, Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("Pause")
                     }
                 if (record.canResume)
-                    item {
-                        FilledTonalButton(
-                            { resume(record.id) },
-                            Modifier.testTag("resume.${record.id}"),
-                        ) {
-                            Icon(QuantaIcons.Play, null, Modifier.size(16.dp))
-                            Spacer(Modifier.size(6.dp))
-                            Text("Resume")
-                        }
+                    FilledTonalButton(
+                        { resume(record.id) },
+                        Modifier.testTag("resume.${record.id}"),
+                    ) {
+                        Icon(QuantaIcons.Play, null, Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text("Resume")
                     }
                 if (
                     record.kind == TransferKind.DOWNLOAD &&
                         record.status in setOf(TransferStatus.FAILED, TransferStatus.PAUSED) &&
                         record.cacheReady
                 )
-                    item { TextButton({ saveElsewhere(record) }) { Text("Save elsewhere") } }
+                    TextButton({ saveElsewhere(record) }) {
+                        Text(
+                            "Save elsewhere",
+                            color = if (failed) colors.onErrorContainer else colors.primary,
+                        )
+                    }
                 if (record.status == TransferStatus.COMPLETE)
-                    item {
-                        FilledTonalButton(
-                            { details(record.id) },
-                            enabled = record.batchId == null || record.collectionUrl != null,
-                        ) {
-                            Icon(QuantaIcons.Link, null, Modifier.size(16.dp))
-                            Spacer(Modifier.size(6.dp))
-                            Text(
-                                if (record.kind == TransferKind.UPLOAD) "Share link"
-                                else "View file",
-                            )
-                        }
+                    FilledTonalButton(
+                        { details(record.id) },
+                        enabled = record.batchId == null || record.collectionUrl != null,
+                    ) {
+                        val upload = record.kind == TransferKind.UPLOAD
+                        Icon(
+                            if (upload) QuantaIcons.Link else QuantaIcons.File,
+                            null,
+                            Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.size(6.dp))
+                        Text(if (upload) "Share link" else "View file")
                     }
                 if (record.status !in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED))
-                    item {
-                        TextButton(
-                            { cancel(record.id) },
-                            enabled = record.status != TransferStatus.CANCELLING,
-                        ) {
-                            Text("Cancel", color = colors.error)
-                        }
+                    TextButton(
+                        { cancel(record.id) },
+                        enabled = record.status != TransferStatus.CANCELLING,
+                        colors =
+                            ButtonDefaults.textButtonColors(
+                                contentColor = if (failed) colors.onErrorContainer else colors.error,
+                            ),
+                    ) {
+                        Text("Cancel")
                     }
                 if (record.status in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED))
-                    item {
-                        TextButton({ remove(record.id) }) {
-                            Text("Remove", color = colors.onSurfaceVariant)
-                        }
+                    TextButton({ remove(record.id) }) {
+                        Text("Remove", color = colors.onSurfaceVariant)
                     }
             }
         }

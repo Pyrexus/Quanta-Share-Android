@@ -13,13 +13,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +64,11 @@ import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+@Composable
+internal fun fileGridCells(view: String): GridCells =
+    if (view == "grid") GridCells.Adaptive(132.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))
+    else GridCells.Fixed(1)
 
 @Composable
 fun LibraryScreen(
@@ -88,7 +94,7 @@ fun LibraryScreen(
     }
     val colors = MaterialTheme.colorScheme
     LazyVerticalGrid(
-        if (view == "grid") GridCells.Adaptive(130.dp) else GridCells.Fixed(1),
+        fileGridCells(view),
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -165,9 +171,6 @@ fun LibraryScreen(
                                     QuantaIcons.Star,
                                     if (record.favorite) "Unfavorite ${record.name}"
                                     else "Favorite ${record.name}",
-                                    tint =
-                                        if (record.favorite) colors.primary
-                                        else colors.onSurfaceVariant,
                                     modifier = Modifier.size(19.dp),
                                 )
                             }
@@ -175,7 +178,8 @@ fun LibraryScreen(
                         Text(
                             record.name,
                             style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
+                            minLines = 2,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
@@ -238,9 +242,6 @@ fun LibraryScreen(
                                 if (record.favorite) "Unfavorite ${record.name}"
                                 else "Favorite ${record.name}",
                                 Modifier.size(19.dp),
-                                tint =
-                                    if (record.favorite) colors.primary
-                                    else colors.onSurfaceVariant,
                             )
                         }
                     }
@@ -292,7 +293,7 @@ fun FileDetailsSheet(
             )
             FilledTonalButton(
                 { preview = !preview },
-                Modifier.fillMaxWidth().height(50.dp),
+                Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 shape = RoundedCornerShape(28.dp),
             ) {
                 Icon(
@@ -386,7 +387,7 @@ fun FileDetailsSheet(
                             dismiss()
                             actions.openReceive(record.shareUrl ?: url)
                         },
-                        Modifier.fillMaxWidth().height(50.dp),
+                        Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     ) {
                         Icon(QuantaIcons.Download, null, Modifier.size(18.dp))
                         Spacer(Modifier.size(9.dp))
@@ -394,7 +395,7 @@ fun FileDetailsSheet(
                     }
             }
             if (record.kind == TransferKind.DOWNLOAD && record.destinationUri != null)
-                Button({ actions.openFile(record) }, Modifier.fillMaxWidth().height(52.dp)) {
+                Button({ actions.openFile(record) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Icon(QuantaIcons.External, null, Modifier.size(18.dp))
                     Spacer(Modifier.size(9.dp))
                     Text("Open saved file")
@@ -460,7 +461,7 @@ fun QrShareCard(url: String, save: () -> Unit) {
             QrCode(url)
             FilledTonalButton(
                 save,
-                Modifier.fillMaxWidth().height(48.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = RoundedCornerShape(24.dp),
             ) {
                 Icon(QuantaIcons.Download, null, Modifier.size(18.dp))

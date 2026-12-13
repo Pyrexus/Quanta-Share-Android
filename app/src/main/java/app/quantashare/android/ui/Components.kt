@@ -3,14 +3,16 @@ package app.quantashare.android.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,14 +46,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.quantashare.android.ui.theme.Glass
+import app.quantashare.android.ui.theme.LocalAppearance
 import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.util.FileRules
 import kotlinx.coroutines.Dispatchers
@@ -171,8 +177,6 @@ fun FileAction(
                 label,
                 style = MaterialTheme.typography.labelLarge,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -472,17 +476,42 @@ fun FileFilterRow(labels: List<String>, selected: String, select: (String) -> Un
 
 @Composable
 fun UploadEmblem(modifier: Modifier = Modifier) {
-    Box(modifier.height(104.dp), contentAlignment = Alignment.Center) {
-        Surface(
-            shape = RoundedCornerShape(32.dp, 24.dp, 16.dp, 32.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
+    val colors = MaterialTheme.colorScheme
+    val glass = LocalAppearance.current.glass
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val unit = minOf(maxWidth / 1.8f, maxHeight)
+        val tile = RoundedCornerShape(unit * .15f)
+        val pocket = RoundedCornerShape(unit * .20f)
+        listOf(QuantaIcons.Image, QuantaIcons.File).forEachIndexed { index, icon ->
+            val left = index == 0
+            val sign = if (left) -1f else 1f
+            Box(
+                Modifier.offset(unit * .44f * sign, unit * -.03f).rotate(sign * 16f)
+                    .size(unit * .57f, unit * .69f)
+                    .shadow(3.dp, tile)
+                    .background(if (left) colors.primary else colors.tertiary, tile),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Icon(
+                    icon, null, Modifier.padding(top = unit * .08f).size(unit * .30f),
+                    tint = if (left) colors.onPrimary else colors.onTertiary,
+                )
+            }
+        }
+        val lens = if (glass == Glass.OFF) Modifier.background(colors.primaryContainer, pocket)
+        else Modifier.background(
+            Brush.linearGradient(
+                listOf(
+                    colors.surfaceContainerLowest.copy(alpha = .98f),
+                    colors.primaryContainer.copy(alpha = if (glass == Glass.SOFT) .89f else .73f),
+                ),
+            ), pocket,
+        ).border(1.dp, Color.White.copy(alpha = .68f), pocket)
+        Box(
+            Modifier.offset(y = unit * .14f).size(unit * .90f, unit * .65f).then(lens),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                QuantaIcons.Upload,
-                null,
-                Modifier.padding(horizontal = 32.dp, vertical = 24.dp).size(48.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
+            Icon(QuantaIcons.Upload, null, Modifier.size(unit * .43f), tint = colors.onPrimaryContainer)
         }
     }
 }

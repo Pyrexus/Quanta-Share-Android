@@ -1,17 +1,23 @@
 package app.quantashare.android
 
+import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import app.quantashare.android.data.AppTheme
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Assert.assertEquals
@@ -29,18 +35,60 @@ class NativeUiTest {
             graph.repository.reset()
             graph.repository.preferences { it.copy(theme = AppTheme.LIGHT, protectScreens = false, reduceMotion = true) }
         }
-        compose.waitUntil(15_000) { compose.onAllNodes(androidx.compose.ui.test.hasTestTag("home.choose")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("home.choose")).fetchSemanticsNodes().isNotEmpty() }
     }
-    @Test fun navigationAndThemeControlsPersistAcrossActivityRecreation() {
+
+    private fun openAppearance() {
         compose.onNodeWithTag("nav.settings").performClick()
-        compose.onNodeWithTag("settings.theme.oled").performScrollTo().performClick()
+        compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("settings.appearance"))
+        compose.onNodeWithTag("settings.appearance").performScrollTo().performClick()
+        compose.onNodeWithTag("appearance.back").assertIsDisplayed()
+    }
+
+    @Test fun navigationAndThemeControlsPersistAcrossActivityRecreation() {
         val graph = (compose.activity.application as QuantaApplication).graph
+        screenshot("home-soft")
+        openAppearance()
+        screenshot("appearance")
+        val choices = listOf("theme.oled", "palette.lagoon", "font.serif", "glass.clear")
+        for (choice in choices) {
+            compose.onNodeWithTag("settings.$choice").performScrollTo().performClick()
+        }
         compose.waitUntil(5_000) { graph.repository.state.value.preferences.theme == AppTheme.OLED }
+        screenshot("appearance-custom")
         compose.activityRule.scenario.recreate()
-        compose.waitUntil(10_000) { graph.repository.ready.value }
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasTestTag("appearance.back")).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onNodeWithText("Quanta Share").assertIsDisplayed()
         assertEquals(AppTheme.OLED, graph.repository.state.value.preferences.theme)
+        for (choice in choices) {
+            compose.onNodeWithTag("settings.$choice").performScrollTo().assertIsSelected()
+        }
+        compose.onNodeWithTag("appearance.back").performClick()
+        compose.onNodeWithTag("settings.list").assertIsDisplayed()
+        compose.onNodeWithTag("nav.home").performClick()
+        compose.onNodeWithTag("home.choose").assertIsDisplayed()
+        screenshot("home-custom")
+
+        openAppearance()
+        compose.onNodeWithTag("appearance.reset").performClick()
+        compose.onNodeWithTag("settings.font.flex").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("settings.glass.soft").performScrollTo().assertIsSelected()
     }
+
+    private fun screenshot(name: String) {
+        compose.waitForIdle()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val directory = File(instrumentation.targetContext.getExternalFilesDir(null), "ui-validation").apply { mkdirs() }
+        val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            File(directory, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     @Test fun continuousTypingAndCursorEditsNeverLoseFocus() {
         compose.onNodeWithTag("nav.library").performClick()
         val input = compose.onNodeWithTag("library.search")

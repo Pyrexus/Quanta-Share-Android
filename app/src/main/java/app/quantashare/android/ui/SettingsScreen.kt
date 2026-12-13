@@ -2,6 +2,7 @@
 
 package app.quantashare.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -28,9 +30,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,13 +42,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.BuildConfig
-import app.quantashare.android.data.AppTheme
 import app.quantashare.android.data.CloudIdentity
 import app.quantashare.android.data.Preferences
 import app.quantashare.android.ui.theme.LocalMotion
@@ -73,8 +70,20 @@ fun SettingsScreen(
     var editName by rememberSaveable { mutableStateOf(false) }
     var name by
         rememberSaveable(identity?.id, identity?.name) { mutableStateOf(identity?.name.orEmpty()) }
+    val listState = rememberLazyListState()
+    var showAppearance by rememberSaveable { mutableStateOf(false) }
+    if (showAppearance) {
+        BackHandler { showAppearance = false }
+        AppearanceScreen(
+            theme = preferences.theme,
+            onTheme = { theme -> actions.preferences { it.copy(theme = theme) } },
+            onBack = { showAppearance = false },
+        )
+        return
+    }
     LazyColumn(
         Modifier.testTag("settings.list"),
+        state = listState,
         contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
@@ -171,57 +180,7 @@ fun SettingsScreen(
                 }
             }
         }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                SectionTitle("Appearance")
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    AppTheme.entries.forEachIndexed { index, theme ->
-                        val selected = preferences.theme == theme
-                        SegmentedButton(
-                            selected = selected,
-                            onClick = { actions.preferences { it.copy(theme = theme) } },
-                            shape = SegmentedButtonDefaults.itemShape(index, AppTheme.entries.size),
-                            modifier =
-                                Modifier.heightIn(min = 56.dp)
-                                    .testTag("settings.theme.${theme.name.lowercase()}"),
-                            colors =
-                                SegmentedButtonDefaults.colors(
-                                    activeContainerColor = colors.primaryContainer,
-                                    inactiveContainerColor = colors.surfaceContainerLow,
-                                    activeBorderColor = Color.Transparent,
-                                    inactiveBorderColor = Color.Transparent,
-                                ),
-                            icon = {
-                                Icon(
-                                    if (selected) QuantaIcons.Check
-                                    else
-                                        when (theme) {
-                                            AppTheme.SYSTEM -> QuantaIcons.System
-                                            AppTheme.LIGHT -> QuantaIcons.Sun
-                                            AppTheme.OLED -> QuantaIcons.Moon
-                                        },
-                                    null,
-                                    Modifier.size(18.dp),
-                                )
-                            },
-                        ) {
-                            Text(
-                                when (theme) {
-                                    AppTheme.SYSTEM -> "Device"
-                                    AppTheme.LIGHT -> "Light"
-                                    AppTheme.OLED -> "OLED"
-                                },
-                            )
-                        }
-                    }
-                }
-                Text(
-                    "Uses your wallpaper colours on Android 12 and later.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
+        item { AppearanceLink { showAppearance = true } }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 SectionTitle("App updates")
@@ -471,7 +430,7 @@ private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun SettingSwitch(
+internal fun SettingSwitch(
     title: String,
     description: String,
     icon: ImageVector,

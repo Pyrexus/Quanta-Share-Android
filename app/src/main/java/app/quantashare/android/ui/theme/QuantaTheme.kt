@@ -20,8 +20,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
@@ -58,12 +61,23 @@ private fun googleSansFlex(opticalSize: Int, roundness: Float) =
 
 private val GoogleSansFlex = googleSansFlex(opticalSize = 18, roundness = 30f)
 private val GoogleSansFlexDisplay = googleSansFlex(opticalSize = 36, roundness = 60f)
-private val Type =
+
+fun AppFont.family(): FontFamily =
+    when (this) {
+        AppFont.FLEX -> GoogleSansFlex
+        AppFont.SYSTEM -> FontFamily.Default
+        AppFont.SERIF -> FontFamily.Serif
+    }
+
+private fun typography(
+    font: AppFont,
+    display: FontFamily = if (font == AppFont.FLEX) GoogleSansFlexDisplay else font.family(),
+) =
     Typography(
-        fontFamily = GoogleSansFlex,
+        fontFamily = font.family(),
         displayLarge =
             TextStyle(
-                fontFamily = GoogleSansFlexDisplay,
+                fontFamily = display,
                 fontWeight = FontWeight.Bold,
                 fontSize = 57.sp,
                 lineHeight = 64.sp,
@@ -71,7 +85,7 @@ private val Type =
             ),
         displayMedium =
             TextStyle(
-                fontFamily = GoogleSansFlexDisplay,
+                fontFamily = display,
                 fontWeight = FontWeight.Bold,
                 fontSize = 45.sp,
                 lineHeight = 52.sp,
@@ -79,7 +93,7 @@ private val Type =
             ),
         displaySmall =
             TextStyle(
-                fontFamily = GoogleSansFlexDisplay,
+                fontFamily = display,
                 fontWeight = FontWeight.Bold,
                 fontSize = 36.sp,
                 lineHeight = 44.sp,
@@ -87,21 +101,21 @@ private val Type =
             ),
         headlineLarge =
             TextStyle(
-                fontFamily = GoogleSansFlexDisplay,
+                fontFamily = display,
                 fontWeight = FontWeight.Bold,
                 fontSize = 32.sp,
                 lineHeight = 40.sp,
             ),
         headlineMedium =
             TextStyle(
-                fontFamily = GoogleSansFlexDisplay,
+                fontFamily = display,
                 fontWeight = FontWeight.Bold,
                 fontSize = 28.sp,
                 lineHeight = 36.sp,
             ),
         headlineSmall =
             TextStyle(
-                fontFamily = GoogleSansFlexDisplay,
+                fontFamily = display,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 24.sp,
                 lineHeight = 32.sp,
@@ -295,6 +309,25 @@ private object ReducedMotionScheme : MotionScheme {
 }
 
 @Composable
+fun paletteColors(palette: Palette, dark: Boolean): ColorScheme {
+    val context = LocalContext.current
+    return remember(context, LocalConfiguration.current, palette, dark) {
+        if (palette == Palette.WALLPAPER && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (dark) {
+                dynamicDarkColorScheme(context).copy(
+                    background = Color.Black,
+                    surface = Color.Black,
+                    surfaceDim = Color.Black,
+                )
+            } else dynamicLightColorScheme(context)
+        } else {
+            val base = if (dark) Dark else Light
+            base.withPalette(palette, dark)
+        }
+    }
+}
+
+@Composable
 fun QuantaTheme(preferences: Preferences = Preferences(), content: @Composable () -> Unit) {
     val dark =
         when (preferences.theme) {
@@ -302,26 +335,22 @@ fun QuantaTheme(preferences: Preferences = Preferences(), content: @Composable (
             AppTheme.OLED -> true
             AppTheme.LIGHT -> false
         }
-    val context = LocalContext.current
-    val dynamic =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        } else if (dark) Dark else Light
-    // Keep the existing OLED canvas while retaining wallpaper-derived tonal containers.
-    val target =
-        if (dark)
-            dynamic.copy(background = Color.Black, surface = Color.Black, surfaceDim = Color.Black)
-        else dynamic
-    val duration = if (preferences.reduceMotion) 0 else 300
-    CompositionLocalProvider(LocalMotion provides duration, LocalOled provides dark) {
-        MaterialExpressiveTheme(
-            colorScheme = animatedColorScheme(target, if (preferences.reduceMotion) 0 else 360),
-            motionScheme =
-                if (preferences.reduceMotion) ReducedMotionScheme else MotionScheme.expressive(),
-            shapes = ExpressiveShapes,
-            typography = Type,
-            content = content,
-        )
+    ProvideAppearance { appearance ->
+        val reduced = preferences.reduceMotion || appearance.reduceMotion
+        val duration = if (reduced) 0 else 300
+        val target = paletteColors(appearance.palette, dark)
+        // Cross-fading between dark and light passes through unreadable grey-on-grey.
+        // Restart only the colour animation on a brightness change, retaining screen state.
+        val scheme = if (reduced) target else key(dark) { animatedColorScheme(target, duration) }
+        CompositionLocalProvider(LocalMotion provides duration, LocalOled provides dark) {
+            MaterialExpressiveTheme(
+                colorScheme = scheme,
+                motionScheme = if (reduced) ReducedMotionScheme else MotionScheme.expressive(),
+                shapes = ExpressiveShapes,
+                typography = remember(appearance.font) { typography(appearance.font) },
+                content = content,
+            )
+        }
     }
 }
 

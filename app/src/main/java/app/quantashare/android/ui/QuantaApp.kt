@@ -60,12 +60,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.R
 import app.quantashare.android.data.AppState
@@ -147,7 +150,7 @@ fun QuantaApp(
                             NavigationRailItem(
                                 tab == item,
                                 { tabName = item.name },
-                                icon = { Icon(item.icon, item.label) },
+                                icon = { Icon(item.icon, null) },
                                 label = { Text(item.label) },
                                 modifier =
                                     Modifier.padding(vertical = 4.dp)
@@ -155,9 +158,8 @@ fun QuantaApp(
                                 colors =
                                     NavigationRailItemDefaults.colors(
                                         indicatorColor =
-                                            MaterialTheme.colorScheme.secondaryContainer,
-                                        selectedIconColor =
-                                            MaterialTheme.colorScheme.onSecondaryContainer,
+                                            MaterialTheme.colorScheme.primary,
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                                     ),
                             )
                         }
@@ -174,10 +176,15 @@ fun QuantaApp(
                             ) {
                                 androidx.compose.foundation.Image(
                                     painterResource(R.drawable.ic_quanta_mark),
-                                    "Quanta Share",
+                                    null,
                                     Modifier.size(32.dp),
                                 )
-                                Text("Quanta Share", style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    "Quanta Share",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         },
                         actions = {
@@ -216,14 +223,20 @@ fun QuantaApp(
                     )
                 },
                 bottomBar = {
-                    if (!wide)
-                        Column(
-                            Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .navigationBarsPadding(),
+                    if (!wide) {
+                        val focus = when (tab) {
+                            Tab.HOME -> 1f / 6f
+                            Tab.LIBRARY -> 5f / 6f
+                            else -> .5f
+                        }
+                        GlassPanel(
+                            Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
+                            radius = 36.dp,
+                            focus = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1 - focus else focus,
                         ) {
                             NavigationBar(
-                                Modifier.heightIn(min = 80.dp),
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                Modifier.heightIn(min = 72.dp),
+                                containerColor = Color.Transparent,
                                 tonalElevation = 0.dp,
                                 windowInsets = WindowInsets(0, 0, 0, 0),
                             ) {
@@ -239,19 +252,15 @@ fun QuantaApp(
                                                 Modifier.testTag("nav.${item.name.lowercase()}"),
                                             colors =
                                                 NavigationBarItemDefaults.colors(
-                                                    selectedIconColor =
-                                                        MaterialTheme.colorScheme
-                                                            .onSecondaryContainer,
-                                                    selectedTextColor =
-                                                        MaterialTheme.colorScheme.onSurface,
-                                                    indicatorColor =
-                                                        MaterialTheme.colorScheme
-                                                            .secondaryContainer,
+                                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                                    indicatorColor = MaterialTheme.colorScheme.primary,
                                                 ),
                                         )
                                     }
                             }
                         }
+                    }
                 },
             ) { padding ->
                 Box(

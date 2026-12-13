@@ -6,16 +6,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -54,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -138,7 +140,7 @@ fun CloudScreen(
                 Modifier.weight(1f).fillMaxWidth(),
             ) {
                 LazyVerticalGrid(
-                    if (view == "grid") GridCells.Adaptive(130.dp) else GridCells.Fixed(1),
+                    fileGridCells(view),
                     Modifier.fillMaxSize().testTag("cloud.files"),
                     contentPadding = PaddingValues(bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -157,12 +159,12 @@ fun CloudScreen(
                                     Modifier.padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Row(
+                                    FlowRow(
                                         Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Column {
+                                        Column(Modifier.padding(end = 12.dp)) {
                                             Text(
                                                 FileRules.size(ui.cloud.stats.total_bytes),
                                                 style = MaterialTheme.typography.headlineMedium,
@@ -226,14 +228,19 @@ fun CloudScreen(
                                         }
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                maxItemsInEachRow = if (LocalDensity.current.fontScale >= 1.3f) 1 else 2,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Button(
                                     {
                                         if (ui.authSignedIn) actions.chooseCloudFiles()
                                         else actions.openSettings()
                                     },
-                                    Modifier.weight(1f).height(52.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp),
+                                    Modifier.weight(1f).heightIn(min = 52.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                 ) {
                                     Icon(QuantaIcons.Upload, null, Modifier.size(18.dp))
                                     Text("Upload files", Modifier.padding(start = 8.dp))
@@ -243,8 +250,8 @@ fun CloudScreen(
                                         if (ui.authSignedIn) folderDialog = true
                                         else actions.openSettings()
                                     },
-                                    Modifier.weight(1f).height(52.dp),
-                                    contentPadding = PaddingValues(horizontal = 14.dp),
+                                    Modifier.weight(1f).heightIn(min = 52.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                 ) {
                                     Icon(QuantaIcons.Folder, null, Modifier.size(18.dp))
                                     Text("New folder", Modifier.padding(start = 8.dp))
@@ -359,6 +366,7 @@ fun CloudScreen(
                                     items(folders, key = { "folder-${it.id}" }) { folder ->
                                         Card(
                                             { actions.browseCloud(folder.id, folder.name) },
+                                            modifier = Modifier.widthIn(max = 240.dp),
                                             shape = RoundedCornerShape(24.dp),
                                             colors =
                                                 CardDefaults.cardColors(
@@ -377,7 +385,7 @@ fun CloudScreen(
                                                     QuantaIcons.Folder,
                                                     null,
                                                     Modifier.size(23.dp),
-                                                    tint = colors.primary,
+                                                    tint = colors.onSecondaryContainer,
                                                 )
                                                 Text(
                                                     folder.name,
@@ -456,7 +464,8 @@ fun CloudScreen(
                                         Text(
                                             file.name,
                                             style = MaterialTheme.typography.titleSmall,
-                                            maxLines = 1,
+                                            minLines = 2,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
@@ -607,7 +616,7 @@ private fun CloudDetailsSheet(
             } else
                 FilledTonalButton(
                     { preview = true },
-                    Modifier.fillMaxWidth().height(50.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 50.dp),
                     shape = RoundedCornerShape(28.dp),
                 ) {
                     Icon(QuantaIcons.Play, null, Modifier.size(19.dp))
@@ -628,7 +637,7 @@ private fun CloudDetailsSheet(
                         ),
                     )
                 },
-                Modifier.fillMaxWidth().height(52.dp),
+                Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 shape = RoundedCornerShape(28.dp),
             ) {
                 Icon(QuantaIcons.Download, null, Modifier.size(19.dp))
@@ -721,7 +730,7 @@ private fun CloudDetailsSheet(
             icon = { Icon(QuantaIcons.Folder, null) },
             title = { Text("Move to folder") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     TextButton({
                         actions.moveCloud(file.id, null)
                         move = false

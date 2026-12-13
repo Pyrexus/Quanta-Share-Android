@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.ServiceStatus
 import app.quantashare.android.data.TransferKind
@@ -62,13 +64,6 @@ fun HomeScreen(
             contentPadding = PaddingValues(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item {
-                Text(
-                    "Share",
-                    Modifier.padding(top = 8.dp, bottom = 4.dp),
-                    style = MaterialTheme.typography.headlineLarge,
-                )
-            }
             if (service.available == false || service.message != null)
                 item {
                     NoticeCard(
@@ -78,20 +73,17 @@ fun HomeScreen(
                     )
                 }
             item {
-                Surface(
-                    Modifier.fillMaxWidth(),
-                    RoundedCornerShape(32.dp),
-                    color = colors.surfaceContainerLow,
-                ) {
+                GlassPanel(Modifier.fillMaxWidth()) {
                     Column(
                         Modifier.padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        UploadEmblem(Modifier.fillMaxWidth())
-                        Text("Share files", style = MaterialTheme.typography.titleLarge)
+                        UploadEmblem(Modifier.fillMaxWidth().height(112.dp))
+                        Text("Share files", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
                         Text(
-                            "Select files to create a share link.",
+                            "Choose files to create a shareable link.",
+                            textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                         )
@@ -99,14 +91,14 @@ fun HomeScreen(
                         Button(
                             onClick = choose,
                             shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.fillMaxWidth().height(56.dp).testTag("home.choose"),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("home.choose"),
                             enabled = service.available != false,
-                            contentPadding = PaddingValues(horizontal = 22.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                         ) {
                             Icon(QuantaIcons.Upload, null, Modifier.size(20.dp))
                             Spacer(Modifier.size(10.dp))
-                            Text("Choose files")
-                            Spacer(Modifier.weight(1f))
+                            Text("Choose files", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.size(8.dp))
                             Icon(QuantaIcons.Arrow, null, Modifier.size(19.dp))
                         }
                     }
@@ -125,10 +117,10 @@ fun HomeScreen(
                                 bottomStart = 8.dp,
                             ),
                         colors =
-                            CardDefaults.cardColors(containerColor = colors.secondaryContainer),
+                            CardDefaults.cardColors(containerColor = colors.tertiaryContainer),
                     ) {
                         Row(
-                            Modifier.padding(20.dp),
+                            Modifier.padding(18.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
@@ -140,26 +132,26 @@ fun HomeScreen(
                                     QuantaIcons.Link,
                                     null,
                                     Modifier.padding(12.dp).size(26.dp),
-                                    tint = colors.onSecondaryContainer,
+                                    tint = colors.onTertiaryContainer,
                                 )
                             }
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     "Open a shared link",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = colors.onSecondaryContainer,
+                                    color = colors.onTertiaryContainer,
                                 )
                                 Text(
                                     "Preview a file or save a verified copy.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSecondaryContainer,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onTertiaryContainer,
                                 )
                             }
                             Icon(
                                 QuantaIcons.Arrow,
                                 null,
                                 Modifier.size(20.dp),
-                                tint = colors.onSecondaryContainer,
+                                tint = colors.onTertiaryContainer,
                             )
                         }
                     }
@@ -176,7 +168,7 @@ fun HomeScreen(
                         colors = CardDefaults.cardColors(containerColor = colors.primaryContainer),
                     ) {
                         Row(
-                            Modifier.padding(20.dp),
+                            Modifier.padding(18.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
@@ -199,7 +191,7 @@ fun HomeScreen(
                                 )
                                 Text(
                                     "Browse your saved uploads.",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = colors.onPrimaryContainer,
                                 )
                             }
