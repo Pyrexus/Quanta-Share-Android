@@ -118,7 +118,7 @@ fun QuantaApp(
         }
     }
     LaunchedEffect(tab) { if (tab == Tab.LIBRARY) actions.refreshCloud() }
-    BackHandler(searchOpen) { searchOpen = false }
+    BackHandler(searchOpen && detailsId == null) { searchOpen = false }
     BackHandler(
         !searchOpen && tab != Tab.HOME &&
             detailsId == null &&
@@ -272,10 +272,7 @@ fun QuantaApp(
                                 onQueryChange = { searchQuery = it },
                                 onBack = { searchOpen = false },
                                 actions = actions,
-                                openRecord = { id, _ ->
-                                    searchOpen = false
-                                    detailsId = id
-                                },
+                                openRecord = details,
                             )
                         else
                             AnimatedContent(

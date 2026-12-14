@@ -1,16 +1,12 @@
 package app.quantashare.android
 
-import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -18,10 +14,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import app.quantashare.android.data.AppTheme
 import app.quantashare.android.ui.theme.AppFont
-import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Assert.assertEquals
@@ -57,20 +51,21 @@ class NativeUiTest {
 
     @Test fun navigationAndThemeControlsPersistAcrossActivityRecreation() {
         val graph = (compose.activity.application as QuantaApplication).graph
-        screenshot("home-soft")
+        compose.screenshot("home-soft")
         openAppearance()
-        screenshot("appearance")
+        compose.screenshot("appearance")
         compose.onNodeWithTag("settings.theme.oled").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("settings.palette.lagoon").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("settings.font.rubik").assertDoesNotExist()
         assertEquals(10, AppFont.entries.size)
         AppFont.entries.forEach { font ->
             compose.onNodeWithTag("settings.fontMenu").performScrollTo().performClick()
+            if (font == AppFont.FLEX) compose.screenshot("font-menu", includeOverlay = true)
             compose.onNodeWithTag("settings.font." + font.name.lowercase()).performScrollTo().performClick()
             compose.onNodeWithTag("settings.fontMenu").assertTextContains(font.label)
         }
         compose.waitUntil(5_000) { graph.repository.state.value.preferences.theme == AppTheme.OLED }
-        screenshot("appearance-custom")
+        compose.screenshot("appearance-custom")
         compose.activityRule.scenario.recreate()
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasTestTag("appearance.back")).fetchSemanticsNodes().isNotEmpty()
@@ -83,7 +78,7 @@ class NativeUiTest {
         compose.onNodeWithTag("settings.list").assertIsDisplayed()
         compose.onNodeWithTag("nav.home").performClick()
         compose.onNodeWithTag("home.choose").assertIsDisplayed()
-        screenshot("home-custom")
+        compose.screenshot("home-custom")
 
         openAppearance()
         compose.onNodeWithTag("appearance.reset").performClick()
@@ -96,24 +91,12 @@ class NativeUiTest {
         openAppearance()
         compose.onNodeWithTag("settings.palette.gold").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("settings.theme.light").performScrollTo().performClick().assertIsSelected()
-        screenshot("appearance-gold-light")
+        compose.screenshot("appearance-gold-light")
         compose.onNodeWithTag("settings.theme.oled").performClick().assertIsSelected()
         compose.onNodeWithTag("nav.home").performClick().assertIsSelected()
-        screenshot("home-gold-oled")
+        compose.screenshot("home-gold-oled")
         compose.onNodeWithTag("nav.transfers").performClick().assertIsSelected()
-        screenshot("transfers-gold-oled")
-    }
-
-    private fun screenshot(name: String) {
-        compose.waitForIdle()
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val directory = File(instrumentation.targetContext.getExternalFilesDir(null), "ui-validation").apply { mkdirs() }
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-        try {
-            File(directory, "$name.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        } finally {
-            bitmap.recycle()
-        }
+        compose.screenshot("transfers-gold-oled")
     }
 
     @Test fun continuousTypingAndCursorEditsNeverLoseFocus() {
@@ -137,7 +120,7 @@ class NativeUiTest {
     @Test fun signedOutCloudUploadOpensGoogleSignInWithoutSchedulingFiles() {
         compose.onNodeWithTag("nav.settings").performClick()
         compose.onNodeWithText("Hi, guest!").assertIsDisplayed()
-        screenshot("profile-guest")
+        compose.screenshot("profile-guest")
         compose.onNodeWithTag("nav.home").performClick()
         compose.onNodeWithTag("home.choose").performClick()
         compose.onNodeWithTag("profile.signIn").assertIsDisplayed()

@@ -1,6 +1,5 @@
 package app.quantashare.android
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
@@ -81,7 +80,7 @@ class CloudControlsTest {
         }
         compose.onNodeWithText("1 day").performScrollTo().performClick()
         compose.onNodeWithTag("incoming.oneTime").performScrollTo().performClick()
-        screenshot("share-controls-light")
+        compose.screenshot("share-controls-light", includeOverlay = true)
         compose.onNodeWithTag("incoming.confirm").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(86400L, confirmed.get()?.shareExpiresIn); assertEquals(true, confirmed.get()?.oneTimeShare) }
     }
@@ -115,7 +114,7 @@ class CloudControlsTest {
         compose.onNodeWithTag("updates.list").assertIsDisplayed()
         compose.onNodeWithTag("updates.download").assertDoesNotExist()
         compose.onNodeWithTag("updates.install").performScrollTo().assertIsDisplayed()
-        screenshot("app-update-light")
+        compose.screenshot("app-update-light")
         compose.onNodeWithTag("updates.install").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, installs.get()) }
         compose.onNodeWithTag("updates.check").performScrollTo().performClick()
@@ -143,16 +142,16 @@ class CloudControlsTest {
             }
         }
         compose.onNodeWithText("Alex").assertIsDisplayed()
-        screenshot("profile-signed-in")
+        compose.screenshot("profile-signed-in")
         compose.onNodeWithTag("profile.editName").performClick()
         compose.onNodeWithTag("profile.name").performTextReplacement("Alex North")
-        screenshot("profile-edit")
+        compose.screenshot("profile-edit", includeOverlay = true)
         compose.onNodeWithText("Save name").performClick()
         compose.runOnIdle { assertEquals("Alex North", saved.get()) }
         compose.onNodeWithText("Alex North").assertIsDisplayed()
         compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("profile.signOut"))
         compose.onNodeWithTag("profile.signOut").assertIsDisplayed()
-        screenshot("profile-bottom")
+        compose.screenshot("profile-bottom")
         compose.onNodeWithTag("profile.signOut").performClick()
         compose.runOnIdle { assertEquals(1, signOuts.get()) }
     }
@@ -183,7 +182,7 @@ class CloudControlsTest {
         compose.onNodeWithTag("about.list").assertIsDisplayed()
         compose.onNodeWithTag("about.back").assertIsDisplayed()
         compose.onNodeWithText("A project from Quanta Lab").assertIsDisplayed()
-        screenshot("about-support")
+        compose.screenshot("about-support", includeOverlay = true)
         compose.onNodeWithText("Privacy & content policy").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf("privacy"), infoPages) }
         compose.onNodeWithTag("about.back").performClick()
@@ -217,7 +216,7 @@ class CloudControlsTest {
             }
             compose.onNodeWithTag("cloud.files").performScrollToNode(hasTestTag("cloud.file.alpha"))
             val gridWidth = compose.onNodeWithTag("cloud.file.alpha").fetchSemanticsNode().boundsInRoot.width
-            screenshot("cloud-grid")
+            compose.screenshot("cloud-grid")
             for (mode in listOf("list", "grid", "details")) {
                 compose.onNodeWithTag("cloud.files").performScrollToNode(hasTestTag("files.view"))
                 compose.onNodeWithTag("files.view").performClick()
@@ -227,14 +226,14 @@ class CloudControlsTest {
                 compose.onNodeWithTag("cloud.files").performScrollToNode(hasTestTag("cloud.file.alpha"))
                 val width = compose.onNodeWithTag("cloud.file.alpha").fetchSemanticsNode().boundsInRoot.width
                 if (mode != "grid") assertTrue("List/details should use a full-width file row", width > gridWidth * 1.5f)
-                screenshot("cloud-$mode")
+                compose.screenshot("cloud-$mode")
             }
             val restored = TransferRepository(directory, cipher, scope)
             runBlocking { restored.awaitLoaded() }
             assertEquals("details", restored.state.value.preferences.cloudView)
             compose.onNodeWithTag("cloud.file.alpha").performClick()
             compose.onNodeWithText("Rename").performScrollTo().assertIsDisplayed()
-            screenshot("cloud-file-actions")
+            compose.screenshot("cloud-file-actions", includeOverlay = true)
         } finally {
             scope.cancel()
             directory.deleteRecursively()
@@ -247,7 +246,7 @@ class CloudControlsTest {
         compose.onNodeWithText("Aurora Cloud.jpg").assertIsDisplayed()
         compose.onNodeWithText("Aurora Shared.pdf").assertIsDisplayed()
         compose.onNodeWithText("Aurora Device.txt").assertIsDisplayed()
-        screenshot("search-all-scopes")
+        compose.screenshot("search-all-scopes")
 
         compose.onNodeWithTag("search.scope.cloud").performClick()
         compose.onNodeWithText("Aurora Cloud.jpg").assertIsDisplayed()
@@ -267,11 +266,25 @@ class CloudControlsTest {
         compose.onNodeWithTag("home.choose").assertIsDisplayed()
     }
 
+    @Test fun sourceSelectionWorksWithoutTextAndSurvivesClosingDetails() {
+        setSearchFixture()
+        compose.onNodeWithTag("nav.search").performClick()
+        compose.onNodeWithTag("search.scope.device").performClick()
+        compose.onNodeWithText("Aurora Device.txt").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("details.name").assertIsDisplayed()
+        androidx.test.espresso.Espresso.pressBack()
+        compose.onNodeWithTag("details.name").assertDoesNotExist()
+        compose.onNodeWithText("Aurora Device.txt").assertIsDisplayed()
+        compose.onNodeWithText("Unrelated Device file.txt").assertIsDisplayed()
+        compose.onNodeWithText("Aurora Cloud.jpg").assertDoesNotExist()
+    }
+
     @Test fun globalSearchFiltersByFileTypeAndClearsFilters() {
         setSearchFixture()
         openSearch("Aurora", "all")
         compose.onNodeWithTag("search.filters").performClick()
         compose.onNodeWithTag("search.filter.File type.IMAGE").performScrollTo().performClick()
+        compose.screenshot("search-filters", includeOverlay = true)
         compose.onNodeWithTag("search.apply").performClick()
         compose.onNodeWithText("Aurora Cloud.jpg").assertIsDisplayed()
         compose.onNodeWithText("Aurora Shared.pdf").assertDoesNotExist()
@@ -365,7 +378,7 @@ class CloudControlsTest {
         compose.onNodeWithTag("incoming.confirm").assertDoesNotExist()
         compose.onNodeWithText("Copy: notes (1).txt").assertIsDisplayed()
         compose.onNodeWithText("1 other file will upload as usual.").assertIsDisplayed()
-        screenshot("duplicate-warning")
+        compose.screenshot("duplicate-warning", includeOverlay = true)
         compose.onNodeWithTag("duplicates.existing").performClick()
         compose.runOnIdle { assertEquals(false, result.get()); ui = ui.copy(duplicateUpload = prompt) }
         compose.onNodeWithTag("duplicates.copy").performClick()
@@ -377,13 +390,4 @@ class CloudControlsTest {
 
     private fun cloudFile(id: String, name: String) = CloudFile(id, name, 4096, "application/pdf", "documents", created_at = 1_790_000_000_000,
         share = RemoteShare("Ui123456", "https://quanta-share.100coldice.workers.dev/s/Ui123456", "https://quanta-share.100coldice.workers.dev/d/Ui123456"))
-
-    private fun screenshot(name: String) {
-        compose.waitForIdle()
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val directory = File(instrumentation.targetContext.getExternalFilesDir(null), "ui-validation").apply { mkdirs() }
-        val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-        try { File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } }
-        finally { bitmap.recycle() }
-    }
 }

@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.AppState
+import app.quantashare.android.data.TransferStatus
 import app.quantashare.android.network.CloudFile
 import app.quantashare.android.util.FileRules
 import java.text.DateFormat
@@ -62,7 +63,7 @@ internal fun SearchScreen(
     onQueryChange: (String) -> Unit,
     onBack: () -> Unit,
     actions: AppActions,
-    openRecord: (String, Boolean) -> Unit,
+    openRecord: (String) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val focus = LocalFocusManager.current
@@ -83,7 +84,7 @@ internal fun SearchScreen(
     var cloudFailed by remember { mutableStateOf(false) }
     val includeCloud = source == SearchScope.CLOUD || source == SearchScope.ALL
     val includeDevice = source == SearchScope.DEVICE || source == SearchScope.ALL
-    val hasQuery = initialQuery.isNotBlank() || filters.count > 0 || activeFolder != null
+    val hasQuery = initialQuery.isNotBlank() || filters.count > 0 || source != SearchScope.ALL
 
     fun changeFolder(uri: Uri, add: Boolean) {
         scope.launch {
@@ -138,27 +139,47 @@ internal fun SearchScreen(
             else -> remote ?: CloudSearchResult(ui.cloud.files, ui.cloud.folders)
         }
     }
-    val records = remember(state.records) { state.records.mapNotNull { it.searchItem() } }
-    val rows = remember(cloud, records, documents, state.cloudIdentity?.name, activeFolder) {
-        val tracked = state.records.filter { it.searchItem() != null }
-            .flatMap { listOfNotNull(it.localUri, it.destinationUri) }.toHashSet()
-        val external = documents.files.filter { activeFolder != null || it.document !in tracked && it.id !in tracked }
-        cloud.items(state.cloudIdentity?.name) + records + external
+    // Ignore in-flight progress updates when the set of searchable transfers is unchanged.
+    val completed = remember(state.records) { state.records.filter { it.status == TransferStatus.COMPLETE } }
+    val records = remember(completed) { completed.mapNotNull { it.searchItem() } }
+    val tracked = remember(completed) {
+        completed.flatMap { listOfNotNull(it.localUri, it.destinationUri) }.toHashSet()
     }
+    val profile = state.cloudIdentity?.name
     var matches by remember(ui.authSignedIn, state.cloudIdentity?.id, grantsChanged) {
         mutableStateOf(emptyList<SearchItem>())
     }
-    LaunchedEffect(rows, initialQuery, source, filters, activeFolder) {
+    var matching by remember { mutableStateOf(false) }
+    LaunchedEffect(
+        ui.authSignedIn, state.cloudIdentity?.id, grantsChanged, cloud, records, tracked, documents,
+        profile, initialQuery, source, filters, activeFolder,
+    ) {
         val current = source
         val options = filters
         val folder = activeFolder?.uri
-        matches = when {
-            !hasQuery -> emptyList()
-            rows.size < 200 -> rows.matching(initialQuery, current, options, folder)
-            else -> withContext(Dispatchers.Default) { rows.matching(initialQuery, current, options, folder) }
+        val files = documents.files
+        fun findMatches(): List<SearchItem> {
+            val rows = buildList<SearchItem> {
+                if (includeCloud) addAll(cloud.items(profile))
+                if (current != SearchScope.CLOUD) addAll(records)
+                if (includeDevice) files.filterTo(this) {
+                    folder != null || it.document !in tracked && it.id !in tracked
+                }
+            }
+            return rows.matching(initialQuery, current, options, folder)
+        }
+        matching = true
+        try {
+            matches = when {
+                !hasQuery -> emptyList()
+                cloud.files.size + records.size + files.size < 200 -> findMatches()
+                else -> withContext(Dispatchers.Default) { findMatches() }
+            }
+        } finally {
+            matching = false
         }
     }
-    val loading = includeCloud && (syncing || ui.cloudLoading) || includeDevice && reading
+    val loading = matching || includeCloud && (syncing || ui.cloudLoading) || includeDevice && reading
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -265,7 +286,7 @@ internal fun SearchScreen(
                             when {
                                 item.cloud != null -> selected = item.cloud
                                 item.document != null -> actions.openSearchDocument(Uri.parse(item.document), item.mime)
-                                else -> openRecord(item.id, item.device)
+                                else -> openRecord(item.id)
                             }
                         }
                     }

@@ -1,6 +1,5 @@
 package app.quantashare.android
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -19,7 +18,6 @@ import app.quantashare.android.ui.ProfileCompanion
 import app.quantashare.android.ui.QrShareCard
 import app.quantashare.android.ui.theme.QuantaTheme
 import app.quantashare.android.util.companionSeed
-import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -52,7 +50,7 @@ class CompanionUiTest {
         for (expression in listOf("Laughing", "Winking", "Surprised")) {
             companion.performClick()
             assertEquals(expression, companion.fetchSemanticsNode().config[SemanticsProperties.StateDescription])
-            if (expression == "Winking") screenshot("companion-play")
+            if (expression == "Winking") compose.screenshot("companion-play", includeOverlay = true)
         }
         compose.onNodeWithTag("companion.close").performScrollTo().performClick()
         companion.assertDoesNotExist()
@@ -70,22 +68,10 @@ class CompanionUiTest {
         compose.onNodeWithTag("qr.toggle").performClick()
         compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("qr.image")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("qr.image").assertIsDisplayed()
-        screenshot("qr-preview")
+        compose.screenshot("qr-preview", includeOverlay = true)
         compose.onNodeWithTag("qr.save").performScrollTo().performClick()
         assertEquals(1, saves.get())
         compose.onNodeWithTag("qr.close").performScrollTo().performClick()
         compose.onNodeWithTag("qr.image").assertDoesNotExist()
-    }
-
-    private fun screenshot(name: String) {
-        compose.waitForIdle()
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val folder = File(instrumentation.targetContext.getExternalFilesDir(null), "ui-validation").apply { mkdirs() }
-        val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-        try {
-            File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        } finally {
-            bitmap.recycle()
-        }
     }
 }
