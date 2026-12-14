@@ -448,7 +448,7 @@ internal fun LockScreen(error: String?, canLock: Boolean, unlock: () -> Unit, se
             }
             Button(
                 unlock,
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("lock.unlock"),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("lock.unlock"),
                 shapes = ButtonDefaults.shapes(),
             ) { Text("Unlock Quanta Share") }
             if (!canLock) TextButton(setup) { Text("Set up a device screen lock") }
