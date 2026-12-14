@@ -51,6 +51,7 @@ data class AppActions(
     val refreshCloud: () -> Unit = {},
     val retrySync: () -> Unit = {},
     val searchCloud: (suspend () -> CloudSearchResult)? = null,
+    val requestMediaAccess: ((automatic: Boolean) -> Unit)? = null,
     val openSearchDocument: (android.net.Uri, String) -> Unit = { _, _ -> },
     val browseCloud: (String?, String) -> Unit = { _, _ -> },
     val createFolder: (String) -> Unit = {},

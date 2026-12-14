@@ -90,6 +90,10 @@ fun InfoSheet(kind: String, dismiss: () -> Unit, docs: (String) -> Unit) {
                     "Only files you select and confirm are uploaded, together with their names, sizes, and file types. The service receives your network address and request metadata to deliver files and enforce rate and abuse controls. Ordinary sharing works without signing in. Cloud saving requires Google sign-in and uses your display name and account photo. You can edit your display name in Profile.",
                 )
                 InfoParagraph(
+                    "Find your files",
+                    "With your permission, Quanta Share searches the names of photos, videos and audio files you allow it to access. The search runs on your device without uploading files or filenames. You can still choose files to share and save with Android’s file picker if you decline.",
+                )
+                InfoParagraph(
                     "Encrypted, with honest boundaries",
                     "Connections use HTTPS. Public uploads are encrypted at rest on Quanta Share storage. This is server-managed encryption, not end-to-end encryption. A verified download is checked against the server’s SHA-256 before it is saved.",
                 )

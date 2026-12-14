@@ -51,6 +51,8 @@ import app.quantashare.android.data.TransferRecord
 import app.quantashare.android.ui.AppActions
 import app.quantashare.android.ui.LocalCompanionSeed
 import app.quantashare.android.ui.LockScreen
+import app.quantashare.android.ui.mediaAccess
+import app.quantashare.android.ui.mediaPermissions
 import app.quantashare.android.ui.rememberCompanionSeed
 import app.quantashare.android.ui.PendingSave
 import app.quantashare.android.ui.QuantaApp
@@ -114,6 +116,10 @@ class MainActivity : FragmentActivity() {
             lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
             model.saved(uri?.toString())
         }
+    }
+    private val mediaPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        // Search checks live grants on resume, including changes made in Android Settings.
+        getSharedPreferences("quanta.ui", MODE_PRIVATE).edit().putBoolean("media_asked", true).apply()
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         val next = pendingPicker; pendingPicker = ""
@@ -212,6 +218,7 @@ class MainActivity : FragmentActivity() {
         report = ::report,
         retrySync = model::retrySync,
         searchCloud = model::searchCloud,
+        requestMediaAccess = ::requestMediaAccess,
         openSearchDocument = ::openDocument,
         refreshCloud = model::refreshCloud, browseCloud = model::browseCloud, createFolder = { model.createFolder(it) },
         renameCloud = { id, name -> model.renameCloud(id, name) }, removeCloud = { model.removeCloud(it) },
@@ -244,6 +251,18 @@ class MainActivity : FragmentActivity() {
         },
     )
     private fun safeToInteract(): Boolean = !model.state.value.preferences.appLock || unlocked.value
+    private fun requestMediaAccess(automatic: Boolean) {
+        if (!safeToInteract()) return
+        val access = mediaAccess()
+        val asked = getSharedPreferences("quanta.ui", MODE_PRIVATE).getBoolean("media_asked", false)
+        if (access.full || (automatic && (asked || access.any))) return
+        val permissions = mediaPermissions()
+        if (asked && !access.selectedOnly && permissions.none { shouldShowRequestPermissionRationale(it) }) {
+            openExternal(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        } else {
+            mediaPermission.launch(permissions)
+        }
+    }
     private fun requestPicker(kind: String) {
         val prompts = getSharedPreferences("quanta.ui", MODE_PRIVATE)
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !prompts.getBoolean("notifications_asked", false)) {

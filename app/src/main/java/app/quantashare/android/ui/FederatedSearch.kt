@@ -102,7 +102,6 @@ internal data class SearchItem(
     val shared: Boolean = false,
     val device: Boolean = false,
     val document: String? = null,
-    val tree: String? = null,
 ) {
     val key: String get() = when {
         cloud != null -> "cloud:$id"
@@ -144,7 +143,6 @@ internal fun List<SearchItem>.matching(
     query: String,
     source: SearchScope,
     filters: SearchFilters,
-    tree: String? = null,
     today: LocalDate = LocalDate.now(),
     zone: ZoneId = ZoneId.systemDefault(),
 ): List<SearchItem> {
@@ -161,7 +159,7 @@ internal fun List<SearchItem>.matching(
             SearchScope.CLOUD -> row.cloud != null
             SearchScope.SHARED -> row.shared
             SearchScope.DEVICE -> row.device
-        } && (tree == null || tree == row.tree) &&
+        } &&
             row.name.contains(name, ignoreCase = true) && row.size in filters.size.range &&
             row.time >= from && row.time < until &&
             (filters.owner == SearchOwner.ANY || row.owner == filters.owner) &&
