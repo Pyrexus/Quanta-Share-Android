@@ -2,6 +2,8 @@ package app.quantashare.android.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,25 +12,31 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -39,9 +47,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -59,11 +64,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.R
@@ -97,20 +107,18 @@ fun QuantaApp(
     var confirmId by rememberSaveable { mutableStateOf<String?>(null) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var cloudSearch by rememberSaveable { mutableStateOf("") }
-    var cloudFileId by rememberSaveable { mutableStateOf<String?>(null) }
     val duration = LocalMotion.current
     LaunchedEffect(ui.route) {
         ui.route?.let { route ->
-            if (Tab.entries.any { it.name == route }) tabName = route
+            if (Tab.entries.any { it.name == route }) {
+                searchOpen = false
+                tabName = route
+            }
             actions.routeConsumed()
         }
     }
-    LaunchedEffect(searchOpen, ui.authSignedIn) {
-        if (searchOpen && ui.authSignedIn) actions.browseCloud(null, "My Cloud")
-    }
     LaunchedEffect(tab) { if (tab == Tab.LIBRARY) actions.refreshCloud() }
-    BackHandler(searchOpen) { searchOpen = false }
+    BackHandler(searchOpen && detailsId == null) { searchOpen = false }
     BackHandler(
         !searchOpen && tab != Tab.HOME &&
             detailsId == null &&
@@ -139,7 +147,7 @@ fun QuantaApp(
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val wide = maxWidth >= 840.dp
         Row(Modifier.fillMaxSize()) {
-            if (wide)
+            if (wide && !searchOpen)
                 NavigationRail(
                     Modifier.fillMaxHeight(),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -169,7 +177,8 @@ fun QuantaApp(
                 Modifier.weight(1f),
                 containerColor = MaterialTheme.colorScheme.background,
                 topBar = {
-                    TopAppBar(
+                    if (searchOpen) Spacer(Modifier.statusBarsPadding())
+                    else TopAppBar(
                         title = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -198,7 +207,14 @@ fun QuantaApp(
                                     contentDescription = "Search files across Cloud, shares and this device"
                                 },
                             ) {
-                                Icon(QuantaIcons.Search, null, Modifier.size(24.dp))
+                                Icon(
+                                    QuantaIcons.Search, null,
+                                    Modifier.size(40.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceContainer, CircleShape)
+                                        .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                        .padding(8.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
                             }
                             IconButton(
                                 { tabName = Tab.SETTINGS.name },
@@ -225,39 +241,8 @@ fun QuantaApp(
                     )
                 },
                 bottomBar = {
-                    if (!wide) {
-                        Surface(
-                            Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
-                            shape = RoundedCornerShape(32.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            tonalElevation = 2.dp,
-                        ) {
-                            NavigationBar(
-                                Modifier.heightIn(min = 72.dp),
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                tonalElevation = 0.dp,
-                                windowInsets = WindowInsets(0, 0, 0, 0),
-                            ) {
-                                Tab.entries
-                                    .filter { it != Tab.SETTINGS }
-                                    .forEach { item ->
-                                        NavigationBarItem(
-                                            tab == item,
-                                            { tabName = item.name },
-                                            icon = { Icon(item.icon, null, Modifier.size(23.dp)) },
-                                            label = { Text(item.label) },
-                                            modifier =
-                                                Modifier.testTag("nav.${item.name.lowercase()}"),
-                                            colors =
-                                                NavigationBarItemDefaults.colors(
-                                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                                    indicatorColor = MaterialTheme.colorScheme.primary,
-                                                ),
-                                        )
-                                    }
-                            }
-                        }
+                    if (!wide && !searchOpen) {
+                        NavigationPill(tab, state.records.count { it.status.pending }) { tabName = it.name }
                     }
                 },
             ) { padding ->
@@ -286,16 +271,8 @@ fun QuantaApp(
                                 initialQuery = searchQuery,
                                 onQueryChange = { searchQuery = it },
                                 onBack = { searchOpen = false },
-                                openCloud = { id ->
-                                    cloudSearch = searchQuery
-                                    cloudFileId = id
-                                    searchOpen = false
-                                    tabName = Tab.LIBRARY.name
-                                },
-                                openRecord = { id, _ ->
-                                    searchOpen = false
-                                    detailsId = id
-                                },
+                                actions = actions,
+                                openRecord = details,
                             )
                         else
                             AnimatedContent(
@@ -340,6 +317,11 @@ fun QuantaApp(
                                             actions.saveElsewhere,
                                             remove,
                                             actions.chooseFiles,
+                                            retrySync = actions.retrySync,
+                                            syncing = ui.cloudLoading,
+                                            syncError = ui.cloudError,
+                                            signedIn = ui.authSignedIn,
+                                            profileId = state.cloudIdentity?.id,
                                         )
                                     Tab.LIBRARY ->
                                         CloudScreen(
@@ -347,9 +329,6 @@ fun QuantaApp(
                                             ui,
                                             actions,
                                             details,
-                                            initialQuery = cloudSearch,
-                                            initialFileId = cloudFileId,
-                                            onInitialFileConsumed = { cloudFileId = null },
                                         )
                                     Tab.SETTINGS ->
                                         SettingsScreen(
@@ -529,5 +508,88 @@ fun QuantaApp(
             },
             dismissButton = { TextButton({ confirm = null }) { Text("Keep it") } },
         )
+    }
+}
+
+@Composable
+private fun NavigationPill(tab: Tab, pending: Int, select: (Tab) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val motion = LocalMotion.current
+    val destinations = Tab.entries.filter { it != Tab.SETTINGS }
+    Box(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+            shape = CircleShape,
+            color = colors.surfaceContainer,
+            shadowElevation = 3.dp,
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .60f)),
+        ) {
+            BoxWithConstraints(Modifier.padding(6.dp)) {
+                val slot = maxWidth / destinations.size
+                if (tab in destinations) {
+                    val index by animateFloatAsState(
+                        destinations.indexOf(tab).toFloat(),
+                        animationSpec = if (motion == 0) tween(0) else spring(dampingRatio = .82f, stiffness = 480f),
+                        label = "Tab indicator",
+                    )
+                    Box(Modifier.matchParentSize()) {
+                        Box(
+                            Modifier.offset { androidx.compose.ui.unit.IntOffset((slot * index).roundToPx(), 0) }
+                                .width(slot).fillMaxHeight()
+                                .background(colors.primaryContainer, CircleShape)
+                                .border(1.dp, colors.primary.copy(alpha = .32f), CircleShape),
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+                    destinations.forEach { item ->
+                        val active = tab == item
+                        val lift by animateFloatAsState(
+                            if (active) 1f else 0f,
+                            animationSpec = if (motion == 0) tween(0) else spring(dampingRatio = .62f, stiffness = 480f),
+                            label = "Selected destination",
+                        )
+                        val ink = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+                        val hasTransfers = item == Tab.TRANSFERS && pending > 0
+                        Column(
+                            Modifier.weight(1f).heightIn(min = 56.dp).clip(CircleShape)
+                                .selectable(active, role = Role.Tab) { select(item) }
+                                .testTag("nav.${item.name.lowercase()}")
+                                .semantics {
+                                    if (hasTransfers) stateDescription = if (pending == 1) "1 active transfer" else "$pending active transfers"
+                                }
+                                .padding(horizontal = 3.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box {
+                                Icon(
+                                    item.icon, null, Modifier.size(23.dp).graphicsLayer {
+                                        scaleX = 1f + .12f * lift
+                                        scaleY = scaleX
+                                        translationY = -1.dp.toPx() * lift
+                                    },
+                                    tint = ink,
+                                )
+                                if (hasTransfers) {
+                                    Box(
+                                        Modifier.align(Alignment.TopEnd).size(8.dp)
+                                            .background(colors.primary, CircleShape),
+                                    )
+                                }
+                            }
+                            Text(
+                                item.label, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = if (LocalDensity.current.fontScale > 1.3f) MaterialTheme.typography.labelSmall
+                                    else MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }

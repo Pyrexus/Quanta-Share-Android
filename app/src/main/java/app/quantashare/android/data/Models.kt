@@ -1,6 +1,7 @@
 package app.quantashare.android.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 
@@ -78,6 +79,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
     val bytesPerSecond: Long = 0,
     val sampleAt: Long = 0,
     val sampleBytes: Long = 0,
+    @Transient val idleMillis: Long = 0,
 )
 @Serializable data class CloudIdentity(val token: String, val id: String, val name: String = "", val firebaseUid: String? = null, val photoUrl: String? = null, val expiresAt: Long = 0)
 @Serializable data class AppState(val preferences: Preferences = Preferences(), val records: List<TransferRecord> = emptyList(), val cloudIdentity: CloudIdentity? = null, val legacyCloudToken: String? = null)

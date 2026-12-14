@@ -1,5 +1,10 @@
 package app.quantashare.android.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,8 +30,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -34,6 +42,7 @@ import app.quantashare.android.data.ServiceStatus
 import app.quantashare.android.data.TransferKind
 import app.quantashare.android.data.TransferRecord
 import app.quantashare.android.data.TransferStatus
+import app.quantashare.android.ui.theme.LocalMotion
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -48,6 +57,10 @@ fun HomeScreen(
     refresh: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val choosePress = remember { MutableInteractionSource() }
+    val receivePress = remember { MutableInteractionSource() }
+    val cloudPress = remember { MutableInteractionSource() }
+    val pressed by choosePress.collectIsPressedAsState()
     val active = records.filter {
         it.status.pending ||
             it.status == TransferStatus.PAUSED ||
@@ -76,7 +89,7 @@ fun HomeScreen(
                 }
             item {
                 Surface(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().pressFeedback(choosePress),
                     shape = MaterialTheme.shapes.extraLarge,
                     color = colors.surfaceContainerLow,
                 ) {
@@ -85,7 +98,7 @@ fun HomeScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(11.dp),
                     ) {
-                        UploadEmblem(Modifier.fillMaxWidth().height(136.dp))
+                        UploadEmblem(Modifier.fillMaxWidth().height(136.dp), animate = true, pressed = pressed)
                         Text(
                             "Share files",
                             style = MaterialTheme.typography.headlineLarge,
@@ -99,6 +112,7 @@ fun HomeScreen(
                         )
                         Button(
                             onClick = choose,
+                            interactionSource = choosePress,
                             shapes = ButtonDefaults.shapes(),
                             modifier =
                                 Modifier.fillMaxWidth().padding(top = 10.dp)
@@ -123,7 +137,8 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Card(
                         onClick = receive,
-                        Modifier.fillMaxWidth().testTag("home.receive"),
+                        modifier = Modifier.fillMaxWidth().pressFeedback(receivePress).testTag("home.receive"),
+                        interactionSource = receivePress,
                         shape =
                             RoundedCornerShape(
                                 topStart = 28.dp,
@@ -172,7 +187,8 @@ fun HomeScreen(
                     }
                     Card(
                         onClick = library,
-                        Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().pressFeedback(cloudPress),
+                        interactionSource = cloudPress,
                         shape =
                             RoundedCornerShape(
                                 topStart = 8.dp,
@@ -260,4 +276,15 @@ fun HomeScreen(
                 }
         }
     }
+}
+
+@Composable
+private fun Modifier.pressFeedback(source: MutableInteractionSource): Modifier {
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) .975f else 1f,
+        animationSpec = if (LocalMotion.current == 0) tween(0) else spring(dampingRatio = .64f, stiffness = 640f),
+        label = "Home card press",
+    )
+    return graphicsLayer { scaleX = scale; scaleY = scale }
 }

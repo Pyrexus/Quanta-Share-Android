@@ -105,7 +105,7 @@ fun SettingsScreen(
                     color = colors.secondaryContainer,
                 ) {
                     Row(
-                        Modifier.padding(18.dp),
+                        Modifier.padding(horizontal = 18.dp, vertical = 15.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -342,10 +342,10 @@ internal fun SettingSwitch(
 ) {
     Row(
         Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(settingsCardColor())
             .toggleable(value, enabled = enabled, role = Role.Switch, onValueChange = change)
             .testTag(tag)
-            .padding(horizontal = 17.dp, vertical = 16.dp),
+            .padding(horizontal = 17.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
@@ -400,12 +400,12 @@ internal fun SettingLink(
         shape = RoundedCornerShape(4.dp),
         colors =
             CardDefaults.cardColors(
-                containerColor = if (warning) colors.errorContainer else colors.surfaceContainerLow,
+                containerColor = if (warning) colors.errorContainer else settingsCardColor(),
                 contentColor = if (warning) colors.onErrorContainer else colors.onSurface,
             ),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(17.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
@@ -423,4 +423,10 @@ internal fun SettingLink(
                 Icon(QuantaIcons.Chevron, null, Modifier.size(20.dp), tint = secondary)
         }
     }
+}
+
+@Composable
+internal fun settingsCardColor() = with(MaterialTheme.colorScheme) {
+    if (app.quantashare.android.ui.theme.LocalOled.current) surfaceContainerLow
+    else androidx.compose.ui.graphics.lerp(surfaceContainer, primary, .045f)
 }

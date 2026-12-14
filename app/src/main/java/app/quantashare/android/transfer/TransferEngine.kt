@@ -28,6 +28,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -57,6 +58,15 @@ class TransferEngine(
 ) {
     private val slots = Semaphore(2)
     private val locks = ConcurrentHashMap<String, Mutex>()
+    private data class Running(val epoch: Long, val job: Job)
+    private val running = ConcurrentHashMap<String, Running>()
+
+    // Scheduler cancellation can be asynchronous. Interrupt this exact attempt's
+    // sockets and backoff immediately, leaving any newer attempt untouched.
+    internal fun interrupt(id: String, epoch: Long) {
+        running[id]?.takeIf { it.epoch == epoch }?.job?.cancel(Superseded())
+    }
+
     suspend fun <T> locked(id: String, block: suspend () -> T): T = locks.getOrPut(id) { Mutex() }.withLock { block() }
 
     suspend fun run(id: String, epoch: Long, notify: (TransferRecord) -> Unit = {}) = withContext(Dispatchers.IO) {
@@ -69,9 +79,11 @@ class TransferEngine(
         }
         try { slots.withPermit {
             locked(id) {
-                val initial = repository.record(id) ?: return@locked
-                if (initial.epoch != epoch || initial.status !in setOf(TransferStatus.QUEUED, TransferStatus.PAUSED)) return@locked
+                val attempt = Running(epoch, checkNotNull(currentCoroutineContext()[Job]))
+                running[id] = attempt
                 try {
+                    val initial = repository.record(id) ?: return@locked
+                    if (initial.epoch != epoch || initial.status !in setOf(TransferStatus.QUEUED, TransferStatus.PAUSED)) return@locked
                     if (initial.status == TransferStatus.PAUSED) repository.update(id, epoch) { it.copy(status = TransferStatus.QUEUED) }
                     if (initial.kind == TransferKind.UPLOAD) upload(id, epoch, notify) else download(id, epoch, notify)
                 } catch (cancelled: CancellationException) {
@@ -92,7 +104,7 @@ class TransferEngine(
                         else -> "TRANSFER_FAILED" to "The transfer could not finish. Your progress is saved; try again."
                     }
                     repository.update(id, epoch) { if (it.status == TransferStatus.COMPLETE) it else it.copy(status = TransferStatus.FAILED, error = message, errorCode = code) }?.let(notify)
-                }
+                } finally { running.remove(id, attempt) }
             }
         } } finally { heartbeat.cancel() }
     }
@@ -416,15 +428,21 @@ class TransferEngine(
         change(id, epoch, notify) { it.copy(status = TransferStatus.COMPLETE, progressBytes = it.size, cacheReady = false, cachedBytes = 0, downloadSession = null, downloadSessionExpiresAt = null, error = null, errorCode = null) }
         runCatching { cache.delete(id) }
     }
-    private suspend fun readChunk(input: InputStream, buffer: ByteArray): Int {
-        var position = 0
-        while (position < buffer.size) {
-            currentCoroutineContext().ensureActive()
-            val count = input.read(buffer, position, buffer.size - position)
-            if (count < 0) break
-            if (count > 0) position += count
+    private suspend fun readChunk(input: InputStream, buffer: ByteArray): Int = coroutineScope {
+        // Unknown-length and legacy uploads can block in a document provider.
+        // Close the descriptor from the waiting coroutine to unblock its read.
+        val reader = async(Dispatchers.IO) {
+            var position = 0
+            while (position < buffer.size) {
+                currentCoroutineContext().ensureActive()
+                val count = input.read(buffer, position, buffer.size - position)
+                if (count < 0) break
+                if (count > 0) position += count
+            }
+            position
         }
-        return position
+        try { reader.await() }
+        finally { if (!reader.isCompleted) runCatching { input.close() } }
     }
     private suspend fun hash(input: InputStream, count: Long): String {
         val digest = MessageDigest.getInstance("SHA-256")

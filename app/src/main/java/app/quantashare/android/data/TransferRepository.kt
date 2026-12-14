@@ -88,7 +88,7 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
         var result: TransferRecord? = null
         val next = mutable.value.let { value -> value.copy(records = value.records.map { old ->
             if (old.id == id && (epoch == null || old.epoch == epoch)) transform(old).let { transformed ->
-                if (transformed.status != old.status || transformed.epoch != old.epoch) transformed.copy(bytesPerSecond = 0, sampleAt = 0, sampleBytes = transformed.progressBytes) else transformed
+                if (transformed.status != old.status || transformed.epoch != old.epoch) transformed.copy(bytesPerSecond = 0, sampleAt = 0, sampleBytes = transformed.progressBytes, idleMillis = 0) else transformed
             }.also { result = it } else old
         }) }
         if (result != null) {
@@ -121,7 +121,7 @@ class TransferRepository(private val root: File, private val cipher: VaultCipher
         mutable.update { value -> value.copy(records = value.records.map { row ->
             if (row.id == id && row.epoch == epoch && row.status == meter.status)
                 row.copy(progressBytes = if (row.size >= 0) minOf(sample.bytes, row.size) else sample.bytes,
-                    bytesPerSecond = sample.bytesPerSecond, sampleAt = sample.at, sampleBytes = sample.bytes)
+                    bytesPerSecond = sample.bytesPerSecond, sampleAt = sample.at, sampleBytes = sample.bytes, idleMillis = sample.idleMillis)
             else row
         }) }
     }

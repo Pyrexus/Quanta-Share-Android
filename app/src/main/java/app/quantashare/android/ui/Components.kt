@@ -1,6 +1,9 @@
 package app.quantashare.android.ui
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,8 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,6 +41,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -46,16 +50,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.quantashare.android.ui.theme.LocalAppearance
 import app.quantashare.android.ui.theme.LocalMotion
+import app.quantashare.android.ui.theme.LocalOled
+import app.quantashare.android.ui.theme.Palette
 import app.quantashare.android.util.FileRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -467,35 +476,89 @@ fun FileFilterRow(labels: List<String>, selected: String, select: (String) -> Un
 }
 
 @Composable
-fun UploadEmblem(modifier: Modifier = Modifier) {
+fun UploadEmblem(modifier: Modifier = Modifier, animate: Boolean = false, pressed: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+    val gold = LocalAppearance.current.palette == Palette.GOLD
+    val dark = LocalOled.current
+    val move = animate && LocalMotion.current > 0
+    val reveal = remember(move) { Animatable(if (move) 0f else 1f) }
+    LaunchedEffect(move) {
+        if (move) reveal.animateTo(1f, spring(dampingRatio = .64f, stiffness = 180f))
+    }
+    val squeeze by animateFloatAsState(
+        if (pressed && move) 1f else 0f,
+        animationSpec = spring(dampingRatio = .65f, stiffness = 540f),
+        label = "File stack press",
+    )
+    BoxWithConstraints(
+        modifier.drawBehind {
+            if (gold) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(Color(0xFFFFC441).copy(alpha = if (dark) .32f else .48f), Color.Transparent),
+                        center = center, radius = size.height * .84f,
+                    ),
+                    radius = size.height * .84f,
+                )
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
         val unit = minOf(maxWidth / 1.8f, maxHeight)
         val tile = RoundedCornerShape(unit * .15f)
         val pocket = RoundedCornerShape(unit * .20f)
         listOf(QuantaIcons.Image, QuantaIcons.File).forEachIndexed { index, icon ->
             val left = index == 0
             val sign = if (left) -1f else 1f
+            val paper = when {
+                gold && left -> Color(0xFF211C11)
+                gold -> Color(0xFFFFD263)
+                left -> colors.primary
+                else -> colors.tertiary
+            }
+            val ink = when {
+                gold && left -> Color(0xFFFFD263)
+                gold -> Color(0xFF211C11)
+                left -> colors.onPrimary
+                else -> colors.onTertiary
+            }
             Box(
-                Modifier.offset(unit * .44f * sign, unit * -.03f).rotate(sign * 16f)
-                    .size(unit * .57f, unit * .69f)
+                Modifier.size(unit * .57f, unit * .69f)
+                    .graphicsLayer {
+                        val spread = reveal.value - .18f * squeeze
+                        translationX = unit.toPx() * .44f * sign * spread
+                        translationY = unit.toPx() * (.14f - .19f * spread)
+                        rotationZ = sign * 16f * spread
+                        scaleX = .84f + .16f * spread
+                        scaleY = scaleX
+                    }
                     .shadow(3.dp, tile)
-                    .background(if (left) colors.primary else colors.tertiary, tile),
+                    .background(paper, tile)
+                    .border(1.dp, ink.copy(alpha = .22f), tile),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                Icon(
-                    icon, null, Modifier.padding(top = unit * .08f).size(unit * .30f),
-                    tint = if (left) colors.onPrimary else colors.onTertiary,
-                )
+                Icon(icon, null, Modifier.padding(top = unit * .08f).size(unit * .30f), tint = ink)
             }
         }
-        val lens = Modifier.background(colors.primaryContainer, pocket)
-            .border(1.dp, colors.outlineVariant, pocket)
+        val front = if (gold) {
+            Brush.linearGradient(listOf(Color(0xFFFFEDB0), Color(0xFFF9C759), Color(0xFFDA9B23)))
+        } else {
+            Brush.linearGradient(listOf(colors.primaryContainer, androidx.compose.ui.graphics.lerp(colors.primaryContainer, colors.primary, .13f)))
+        }
         Box(
-            Modifier.offset(y = unit * .14f).size(unit * .90f, unit * .65f).then(lens),
+            Modifier.offset(y = unit * .14f).size(unit * .90f, unit * .65f)
+                .graphicsLayer {
+                    scaleX = .9f + .1f * reveal.value + .04f * squeeze
+                    scaleY = .9f + .1f * reveal.value - .09f * squeeze
+                    translationY = unit.toPx() * .04f * squeeze
+                }
+                .shadow(4.dp, pocket)
+                .background(front, pocket)
+                .border(1.dp, if (gold) Color(0xFFFEDE8A) else colors.outlineVariant, pocket),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(QuantaIcons.Upload, null, Modifier.size(unit * .43f), tint = colors.onPrimaryContainer)
+            Icon(QuantaIcons.Upload, null, Modifier.size(unit * .43f),
+                tint = if (gold) Color(0xFF211C11) else colors.onPrimaryContainer)
         }
     }
 }

@@ -305,6 +305,44 @@ class QuantaViewModel(application: Application, private val savedState: SavedSta
         return graph.accounts.ensureCloudIdentity(graph.repository, graph.api)
             ?: throw IllegalStateException("Sign in to access Cloud.")
     }
+    // Search owns its coroutine. Closing it cancels outstanding requests and leaves browsing alone.
+    suspend fun searchCloud(): CloudSearchResult = withContext(Dispatchers.IO) {
+        val identity = signedIdentity()
+        fun checkAccount() {
+            check(graph.accounts.currentUser?.uid == identity.firebaseUid &&
+                graph.repository.state.value.cloudIdentity?.id == identity.id)
+        }
+        searchCloudFolders { folder, cursor ->
+            checkAccount()
+            graph.api.cloud(identity.token, folder, cursor)
+        }.also { checkAccount() }
+    }
+
+    fun retrySync() {
+        if (graph.accounts.currentUser != null) return refreshCloud()
+        cloudCheck?.cancel()
+        val guest = state.value.cloudIdentity?.takeIf { it.firebaseUid == null }
+        if (guest == null) {
+            mutable.update { it.copy(cloudLoading = false, cloudError = "Reconnect the profile that uploaded these files to retry sync.") }
+            return
+        }
+        mutable.update { it.copy(cloudLoading = true, cloudError = null) }
+        cloudCheck = viewModelScope.launch {
+            val error = try {
+                CloudPublishing.sync(graph.repository, graph.api)
+                state.value.records.firstOrNull {
+                    it.cloudProfileId == guest.id && it.batchId != null && it.collectionUrl == null &&
+                        it.status == TransferStatus.COMPLETE && it.error != null
+                }?.error
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                "Could not finish the collection link. Check your connection and retry."
+            }
+            mutable.update { it.copy(cloudLoading = false, cloudError = error) }
+        }
+    }
+
     fun refreshCloud() {
         cloudCheck?.cancel()
         if (graph.accounts.currentUser == null) {

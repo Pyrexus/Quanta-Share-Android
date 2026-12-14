@@ -48,7 +48,7 @@ internal fun UpdatesScreen(update: UpdateState, actions: AppActions, onBack: () 
         ) {
             SettingsGroup {
                 Column(
-                    Modifier.fillMaxWidth().padding(20.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 17.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
@@ -129,7 +129,7 @@ internal fun AboutScreen(info: (String) -> Unit, actions: AppActions, onBack: ()
                 color = MaterialTheme.colorScheme.primaryContainer,
             ) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 25.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

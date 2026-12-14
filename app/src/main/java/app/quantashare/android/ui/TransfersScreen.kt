@@ -26,10 +26,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,20 +49,22 @@ import app.quantashare.android.util.FileRules
 
 fun TransferRecord.statusLabel(): String =
     when (status) {
-        TransferStatus.QUEUED -> "Waiting for network"
+        TransferStatus.QUEUED -> "Queued"
         TransferStatus.PREPARING -> "Preparing a private copy"
         TransferStatus.UPLOADING -> "Uploading securely"
         TransferStatus.VERIFYING ->
             if (kind == TransferKind.UPLOAD) "Finishing your upload" else "Verifying download"
         TransferStatus.DOWNLOADING -> "Downloading securely"
         TransferStatus.SAVING -> "Saving to your folder"
-        TransferStatus.PAUSED -> "Paused"
+        TransferStatus.PAUSED -> if (errorCode == "CANCEL_UNCONFIRMED") "Cleanup pending" else "Paused"
         TransferStatus.FAILED -> "Needs your attention"
         TransferStatus.CANCELLING -> "Confirming cancellation"
         TransferStatus.CANCELLED -> "Cancelled"
         TransferStatus.COMPLETE ->
             if (kind == TransferKind.UPLOAD && batchId != null && collectionUrl == null)
-                "Creating your batch link"
+                "Waiting for collection link"
+            else if (awaitingCloud) "Link ready · Cloud sync pending"
+            else if (collectionUrl != null) "Collection link ready"
             else if (kind == TransferKind.UPLOAD) "Link ready"
             else "Verified and saved"
     }
@@ -107,6 +111,33 @@ fun CompactTransfer(record: TransferRecord, onClick: () -> Unit) {
     }
 }
 
+private val TransferRecord.awaitingCloud: Boolean
+    get() = status == TransferStatus.COMPLETE && kind == TransferKind.UPLOAD &&
+        saveToCloud && !cloudSaved && cloudProfileId != null && uploadToken != null
+
+private val TransferRecord.awaitingCollection: Boolean
+    get() = status == TransferStatus.COMPLETE && batchId != null && collectionUrl == null
+
+internal val TransferRecord.appearsStalled: Boolean
+    get() = (status == TransferStatus.UPLOADING || status == TransferStatus.DOWNLOADING) &&
+        idleMillis >= 30_000 && errorCode != "UPLOAD_RETRY" && (size < 0 || progressBytes < size)
+
+private val TransferRecord.needsAttention: Boolean
+    get() = status == TransferStatus.PAUSED || status == TransferStatus.FAILED || appearsStalled ||
+        (status == TransferStatus.COMPLETE && error != null && (awaitingCloud || awaitingCollection))
+
+internal enum class QueueFilter(val label: String) {
+    ALL("All"), ACTIVE("Active"), ATTENTION("Needs attention"), FINISHED("Finished");
+
+    fun includes(row: TransferRecord): Boolean = when (this) {
+        ALL -> true
+        ACTIVE -> row.status.pending || row.awaitingCloud || row.awaitingCollection
+        ATTENTION -> row.needsAttention
+        FINISHED -> row.status == TransferStatus.CANCELLED ||
+            row.status == TransferStatus.COMPLETE && !row.awaitingCloud && !row.awaitingCollection
+    }
+}
+
 @Composable
 fun TransfersScreen(
     records: List<TransferRecord>,
@@ -117,80 +148,75 @@ fun TransfersScreen(
     saveElsewhere: (TransferRecord) -> Unit,
     remove: (String) -> Unit,
     choose: () -> Unit,
+    retrySync: () -> Unit = {},
+    syncing: Boolean = false,
+    syncError: String? = null,
+    signedIn: Boolean = false,
+    profileId: String? = null,
 ) {
-    var filter by rememberSaveable { mutableStateOf("All") }
-    val visible = records.filter {
-        when (filter) {
-            "In progress" ->
-                it.status != TransferStatus.COMPLETE && it.status != TransferStatus.CANCELLED
-            "Finished" ->
-                it.status == TransferStatus.COMPLETE || it.status == TransferStatus.CANCELLED
-            else -> true
-        }
+    var filter by rememberSaveable { mutableStateOf(QueueFilter.ALL) }
+    var direction by rememberSaveable { mutableStateOf<TransferKind?>(null) }
+    val visible = remember(records, direction, filter) {
+        records.filter { (direction == null || it.kind == direction) && filter.includes(it) }
+            .sortedBy { if (it.status.pending || it.needsAttention) 0 else 1 }
     }
     LazyColumn(
+        modifier = Modifier.testTag("transfers.list"),
         contentPadding = PaddingValues(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Transfers", style = MaterialTheme.typography.headlineLarge)
+            Text("Transfer center", style = MaterialTheme.typography.headlineLarge)
         }
-        item {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                val filters = listOf("All", "In progress", "Finished")
-                filters.forEachIndexed { index, label ->
-                    SegmentedButton(
-                        selected = filter == label,
-                        onClick = { filter = label },
-                        shape = SegmentedButtonDefaults.itemShape(index, filters.size),
-                        label = { Text(if (label == "In progress") "Active" else label) },
-                    )
+        if (records.isNotEmpty()) {
+            item { SyncStatus(records, retrySync, syncing, syncError, signedIn, profileId) }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        val kinds = listOf(null, TransferKind.UPLOAD, TransferKind.DOWNLOAD)
+                        kinds.forEachIndexed { index, kind ->
+                            SegmentedButton(
+                                selected = direction == kind,
+                                onClick = { direction = kind },
+                                shape = SegmentedButtonDefaults.itemShape(index, kinds.size),
+                                label = { Text(when (kind) {
+                                    TransferKind.UPLOAD -> "Uploads"
+                                    TransferKind.DOWNLOAD -> "Downloads"
+                                    null -> "Both"
+                                }) },
+                            )
+                        }
+                    }
+                    FileFilterRow(QueueFilter.entries.map { it.label }, filter.label) { label ->
+                        filter = QueueFilter.entries.first { it.label == label }
+                    }
                 }
             }
         }
-        if (visible.isEmpty())
-            item {
-                EmptyState(
-                    "No transfers",
-                    "Your uploads and downloads will appear here.",
-                    QuantaIcons.Transfers,
-                    action = { TextButton(choose) { Text("Share a file") } },
-                )
-            }
-        items(
-            visible.groupBy { it.batchId ?: it.id }.values.toList(),
-            key = { it.first().batchId ?: it.first().id },
-        ) { rows ->
-            val source = rows.firstOrNull { it.collectionUrl != null } ?: rows.first()
-            val record =
-                if (rows.size == 1) source
-                else
-                    source.copy(
-                        name = "${rows.size} files in one collection",
-                        mime = "application/x-quanta-collection",
-                        size = rows.sumOf { it.size.coerceAtLeast(0) },
-                        progressBytes = rows.sumOf { it.progressBytes },
-                        bytesPerSecond = rows.sumOf { it.bytesPerSecond },
-                        status =
-                            rows.firstOrNull { it.status.running }?.status
-                                ?: rows.firstOrNull { it.status == TransferStatus.QUEUED }?.status
-                                ?: rows.firstOrNull { it.status == TransferStatus.FAILED }?.status
-                                ?: if (rows.all { it.status == TransferStatus.COMPLETE })
-                                    TransferStatus.COMPLETE
-                                else source.status,
-                    )
-            TransferCard(
-                record,
-                { rows.forEach { row -> pause(row.id) } },
-                { rows.forEach { row -> resume(row.id) } },
-                { rows.forEach { row -> cancel(row.id) } },
-                details,
-                saveElsewhere,
-                { rows.forEach { row -> remove(row.id) } },
-                modifier = Modifier.animateItem(),
+        if (records.isEmpty()) item {
+            EmptyState(
+                "No transfers",
+                "Your uploads and downloads will appear here.",
+                QuantaIcons.Transfers,
+                action = { TextButton(choose) { Text("Share a file") } },
+            )
+        } else if (visible.isEmpty()) item {
+            EmptyState(
+                "No matching transfers",
+                "Choose a different direction or status to see more files.",
+                QuantaIcons.Transfers,
+                action = { TextButton({ direction = null; filter = QueueFilter.ALL }) { Text("Show all") } },
             )
         }
-        if (records.isNotEmpty())
+        // Each action must refer to one real record. A collection can contain
+        // finished, paused, failed and still-running transfers at the same time.
+        items(visible, key = { it.id }) { record ->
+            TransferCard(
+                record, pause, resume, cancel, details, saveElsewhere, remove,
+                modifier = if (LocalMotion.current == 0) Modifier else Modifier.animateItem(),
+            )
+        }
+        if (visible.isNotEmpty())
             item {
                 Text(
                     "Android may pause transfers to protect battery or storage. Unfinished uploads can expire.",
@@ -199,6 +225,92 @@ fun TransfersScreen(
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                 )
             }
+    }
+}
+
+@Composable
+private fun SyncStatus(
+    records: List<TransferRecord>,
+    retrySync: () -> Unit,
+    syncing: Boolean,
+    syncError: String?,
+    signedIn: Boolean,
+    profileId: String?,
+) {
+    val colors = MaterialTheme.colorScheme
+    val running = records.count { it.status.running }
+    val queued = records.count { it.status == TransferStatus.QUEUED }
+    val stopping = records.count { it.status == TransferStatus.CANCELLING }
+    val attention = records.count { it.needsAttention }
+    val waiting = records.count { it.awaitingCloud || it.awaitingCollection }
+    val unfinishedBatches = records.asSequence().filter {
+        it.status != TransferStatus.COMPLETE && it.status != TransferStatus.CANCELLED
+    }.mapNotNull { it.batchId }.toSet()
+    val canRetry = records.any {
+        profileId != null && profileId == it.cloudProfileId &&
+            (it.awaitingCloud && signedIn || it.awaitingCollection && it.batchId !in unfinishedBatches)
+    }
+    val uploadSpeed = records.sumOf { if (it.status == TransferStatus.UPLOADING) it.bytesPerSecond else 0L }
+    val downloadSpeed = records.sumOf { if (it.status == TransferStatus.DOWNLOADING) it.bytesPerSecond else 0L }
+    val label = when {
+        attention > 0 -> if (attention == 1) "1 transfer needs attention" else "$attention transfers need attention"
+        running > 0 -> if (running == 1) "1 transfer active" else "${running} transfers active"
+        queued > 0 -> "Waiting to start"
+        stopping > 0 -> "Stopping transfer"
+        syncing -> "Syncing with Cloud…"
+        waiting > 0 -> "Waiting to sync"
+        syncError != null -> "Cloud sync interrupted"
+        else -> "Queue clear"
+    }
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
+        modifier = Modifier.fillMaxWidth().testTag("transfers.summary"),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(if (attention > 0) QuantaIcons.Info else QuantaIcons.Transfers, null, Modifier.size(24.dp))
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            }
+            val details = buildList {
+                if (attention > 0 && running > 0) add("$running active")
+                if (queued > 0) add("$queued queued")
+                if (waiting > 0) add("$waiting pending sync")
+                if (running + queued + attention + waiting + stopping == 0) {
+                    val completed = records.count { it.status == TransferStatus.COMPLETE }
+                    add("$completed completed")
+                    if (records.size > completed) add("${records.size - completed} cancelled")
+                }
+            }
+            if (details.isNotEmpty()) Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+            if (uploadSpeed > 0 || downloadSpeed > 0) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (uploadSpeed > 0) Speed(TransferKind.UPLOAD, uploadSpeed)
+                    if (downloadSpeed > 0) Speed(TransferKind.DOWNLOAD, downloadSpeed)
+                }
+            }
+            if (syncError != null) Text(syncError, style = MaterialTheme.typography.bodySmall)
+            if (records.any { it.awaitingCloud && (!signedIn || profileId != it.cloudProfileId) ||
+                    it.awaitingCollection && profileId != it.cloudProfileId })
+                Text("Sign in to the original account to sync those uploads.", style = MaterialTheme.typography.bodySmall)
+            if (canRetry || (signedIn && syncError != null)) {
+                FilledTonalButton(onClick = retrySync, enabled = !syncing) {
+                    Icon(QuantaIcons.Refresh, null, Modifier.size(16.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(if (syncing) "Syncing…" else "Retry sync")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Speed(kind: TransferKind, bytesPerSecond: Long) {
+    val upload = kind == TransferKind.UPLOAD
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(if (upload) QuantaIcons.Upload else QuantaIcons.Download, if (upload) "Upload" else "Download", Modifier.size(18.dp))
+        Text("${FileRules.size(bytesPerSecond)}/s", style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -234,7 +346,7 @@ private fun TransferCard(
                 containerColor = if (failed) colors.errorContainer else colors.surfaceContainerLow,
             ),
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(13.dp),
@@ -247,8 +359,11 @@ private fun TransferCard(
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleSmall,
                     )
+                    val size = FileRules.size(record.size)
+                    val bytes = if (record.status.running && record.progressBytes > 0 && record.size > 0)
+                        "${FileRules.size(record.progressBytes)} of $size" else size
                     Text(
-                        "${if (record.kind == TransferKind.UPLOAD) "Upload" else "Download"} · ${FileRules.size(record.size)}",
+                        "${if (record.kind == TransferKind.UPLOAD) "Upload" else "Download"} · $bytes",
                         style = MaterialTheme.typography.bodySmall,
                         color = detailColor,
                     )
@@ -261,9 +376,9 @@ private fun TransferCard(
                         modifier = Modifier.size(22.dp),
                     )
             }
-            if (record.status.running || record.status == TransferStatus.QUEUED) {
+            if (record.status.pending) {
                 if (
-                    record.status in setOf(TransferStatus.VERIFYING, TransferStatus.QUEUED) ||
+                    record.status in setOf(TransferStatus.VERIFYING, TransferStatus.QUEUED, TransferStatus.CANCELLING) ||
                         record.size <= 0
                 )
                     LinearWavyProgressIndicator(
@@ -301,12 +416,18 @@ private fun TransferCard(
                         color = colors.primary,
                     )
             }
-            if (
+            if (record.appearsStalled) {
+                Text(
+                    "No progress for 30 seconds. Check your connection or pause and resume.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                )
+            } else if (
                 record.status in setOf(TransferStatus.UPLOADING, TransferStatus.DOWNLOADING) &&
                     record.error == null
             ) {
                 val seconds =
-                    if (record.bytesPerSecond > 0)
+                    if (record.bytesPerSecond > 0 && record.size >= 0)
                         ((record.size - record.progressBytes).coerceAtLeast(0) /
                             record.bytesPerSecond)
                     else -1
@@ -344,7 +465,7 @@ private fun TransferCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (record.status.pending && record.status != TransferStatus.CANCELLING)
-                    FilledTonalButton({ pause(record.id) }) {
+                    FilledTonalButton({ pause(record.id) }, Modifier.testTag("pause.${record.id}")) {
                         Icon(QuantaIcons.Pause, null, Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
                         Text("Pause")
@@ -354,9 +475,9 @@ private fun TransferCard(
                         { resume(record.id) },
                         Modifier.testTag("resume.${record.id}"),
                     ) {
-                        Icon(QuantaIcons.Play, null, Modifier.size(16.dp))
+                        Icon(if (failed) QuantaIcons.Refresh else QuantaIcons.Play, null, Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
-                        Text("Resume")
+                        Text(if (failed) "Retry" else "Resume")
                     }
                 if (
                     record.kind == TransferKind.DOWNLOAD &&
@@ -372,7 +493,6 @@ private fun TransferCard(
                 if (record.status == TransferStatus.COMPLETE)
                     FilledTonalButton(
                         { details(record.id) },
-                        enabled = record.batchId == null || record.collectionUrl != null,
                     ) {
                         val upload = record.kind == TransferKind.UPLOAD
                         Icon(
@@ -381,18 +501,23 @@ private fun TransferCard(
                             Modifier.size(16.dp),
                         )
                         Spacer(Modifier.size(6.dp))
-                        Text(if (upload) "Share link" else "View file")
+                        Text(when {
+                            record.awaitingCollection -> "Details"
+                            record.collectionUrl != null -> "Share collection"
+                            upload -> "Share link"
+                            else -> "View file"
+                        })
                     }
-                if (record.status !in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED))
+                if (record.status !in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED, TransferStatus.CANCELLING))
                     TextButton(
                         { cancel(record.id) },
-                        enabled = record.status != TransferStatus.CANCELLING,
+                        Modifier.testTag("cancel.${record.id}"),
                         colors =
                             ButtonDefaults.textButtonColors(
                                 contentColor = if (failed) colors.onErrorContainer else colors.error,
                             ),
                     ) {
-                        Text("Cancel")
+                        Text(if (record.errorCode == "CANCEL_UNCONFIRMED") "Retry cancellation" else "Cancel")
                     }
                 if (record.status in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED))
                     TextButton({ remove(record.id) }) {
