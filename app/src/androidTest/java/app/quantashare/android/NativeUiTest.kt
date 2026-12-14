@@ -2,9 +2,8 @@ package app.quantashare.android
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
@@ -40,7 +39,11 @@ class NativeUiTest {
             graph.repository.reset()
             graph.repository.preferences { it.copy(theme = AppTheme.LIGHT, protectScreens = false, reduceMotion = true) }
         }
+        compose.activity.getSharedPreferences("quanta.appearance", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
         compose.waitUntil(15_000) { compose.onAllNodes(hasTestTag("home.choose")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("nav.search").assertIsDisplayed()
+        compose.onNodeWithTag("theme.toggle").assertDoesNotExist()
     }
 
     private fun openAppearance() {
@@ -48,6 +51,8 @@ class NativeUiTest {
         compose.onNodeWithTag("settings.list").performScrollToNode(hasTestTag("settings.appearance"))
         compose.onNodeWithTag("settings.appearance").performScrollTo().performClick()
         compose.onNodeWithTag("appearance.back").assertIsDisplayed()
+        compose.onNodeWithText("Liquid Glass").assertDoesNotExist()
+        compose.onNodeWithText("Reduce motion").assertDoesNotExist()
     }
 
     @Test fun navigationAndThemeControlsPersistAcrossActivityRecreation() {
@@ -55,12 +60,14 @@ class NativeUiTest {
         screenshot("home-soft")
         openAppearance()
         screenshot("appearance")
-        compose.onNodeWithTag("settings.glass.off").performScrollTo().performClick().assertIsSelected()
-        compose.onNodeWithTag("settings.motion").performScrollTo().performClick().assertIsOn()
-        screenshot("appearance-solid")
-        val choices = listOf("theme.oled", "palette.lagoon", "font.serif", "glass.clear")
-        for (choice in choices) {
-            compose.onNodeWithTag("settings.$choice").performScrollTo().performClick()
+        compose.onNodeWithTag("settings.theme.oled").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("settings.palette.lagoon").performScrollTo().performClick().assertIsSelected()
+        val fonts = listOf(
+            "flex", "system", "serif", "inter", "dm_sans", "manrope", "nunito", "lora",
+            "source_sans_3", "rubik",
+        )
+        fonts.forEach { font ->
+            compose.onNodeWithTag("settings.font.$font").performScrollTo().performClick().assertIsSelected()
         }
         compose.waitUntil(5_000) { graph.repository.state.value.preferences.theme == AppTheme.OLED }
         screenshot("appearance-custom")
@@ -70,10 +77,8 @@ class NativeUiTest {
         }
         compose.onNodeWithText("Quanta Share").assertIsDisplayed()
         assertEquals(AppTheme.OLED, graph.repository.state.value.preferences.theme)
-        for (choice in choices) {
-            compose.onNodeWithTag("settings.$choice").performScrollTo().assertIsSelected()
-        }
-        compose.onNodeWithTag("settings.motion").performScrollTo().assertIsOn()
+        compose.onNodeWithTag("settings.palette.lagoon").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("settings.font.rubik").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("appearance.back").performClick()
         compose.onNodeWithTag("settings.list").assertIsDisplayed()
         compose.onNodeWithTag("nav.home").performClick()
@@ -85,8 +90,6 @@ class NativeUiTest {
         compose.waitUntil(5_000) { graph.repository.state.value.preferences.theme == AppTheme.SYSTEM }
         compose.onNodeWithTag("settings.theme.system").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("settings.font.flex").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("settings.glass.soft").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("settings.motion").performScrollTo().assertIsOff()
     }
 
     private fun screenshot(name: String) {
@@ -120,6 +123,10 @@ class NativeUiTest {
         compose.onNodeWithText("Use a full Quanta Share link. Other links can’t be opened here.").assertIsDisplayed()
     }
     @Test fun signedOutCloudUploadOpensGoogleSignInWithoutSchedulingFiles() {
+        compose.onNodeWithTag("nav.settings").performClick()
+        compose.onNodeWithText("Hi, guest!").assertIsDisplayed()
+        screenshot("profile-guest")
+        compose.onNodeWithTag("nav.home").performClick()
         compose.onNodeWithTag("home.choose").performClick()
         compose.onNodeWithTag("profile.signIn").assertIsDisplayed()
         val graph = (compose.activity.application as QuantaApplication).graph

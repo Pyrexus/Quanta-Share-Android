@@ -17,30 +17,29 @@ import androidx.core.content.edit
 
 enum class Palette(val label: String) {
     WALLPAPER("Wallpaper"),
-    QUANTA("Quanta"),
-    LAGOON("Lagoon"),
-    ORCHID("Orchid"),
-    SUNSET("Sunset"),
+    QUANTA("Slate"),
+    LAGOON("Sage"),
+    ORCHID("Lavender"),
+    SUNSET("Clay"),
 }
 
 enum class AppFont(val label: String) {
     FLEX("Google Sans Flex"),
     SYSTEM("System"),
     SERIF("Serif"),
-}
-
-enum class Glass(val label: String) {
-    OFF("Off"),
-    SOFT("Soft"),
-    CLEAR("Clear"),
+    INTER("Inter"),
+    DM_SANS("DM Sans"),
+    MANROPE("Manrope"),
+    NUNITO("Nunito"),
+    LORA("Lora"),
+    SOURCE_SANS_3("Source Sans 3"),
+    RUBIK("Rubik"),
 }
 
 data class Appearance(
     val palette: Palette =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Palette.WALLPAPER else Palette.QUANTA,
     val font: AppFont = AppFont.FLEX,
-    val glass: Glass = Glass.SOFT,
-    val reduceMotion: Boolean = false,
 )
 
 val LocalAppearance = compositionLocalOf { Appearance() }
@@ -52,8 +51,6 @@ private fun SharedPreferences.readAppearance(): Appearance {
     return Appearance(
         palette = Palette.entries.firstOrNull { it.name == values["palette"] } ?: defaults.palette,
         font = AppFont.entries.firstOrNull { it.name == values["font"] } ?: defaults.font,
-        glass = Glass.entries.firstOrNull { it.name == values["glass"] } ?: defaults.glass,
-        reduceMotion = values["reduceMotion"] as? Boolean ?: defaults.reduceMotion,
     )
 }
 
@@ -70,6 +67,11 @@ internal fun ProvideAppearance(content: @Composable (Appearance) -> Unit) {
             appearance = prefs.readAppearance()
         }
         store.registerOnSharedPreferenceChangeListener(listener)
+        // Discard removed appearance options. Device Reduce motion is stored separately
+        // in Preferences and continues to be handled by QuantaTheme.
+        if (store.contains("glass") || store.contains("reduceMotion")) {
+            store.edit().remove("glass").remove("reduceMotion").apply()
+        }
         onDispose { store.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     val save = remember(store) {
@@ -77,8 +79,6 @@ internal fun ProvideAppearance(content: @Composable (Appearance) -> Unit) {
             store.edit {
                 putString("palette", value.palette.name)
                 putString("font", value.font.name)
-                putString("glass", value.glass.name)
-                putBoolean("reduceMotion", value.reduceMotion)
             }
         }
     }

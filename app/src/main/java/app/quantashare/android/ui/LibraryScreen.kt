@@ -77,9 +77,10 @@ fun LibraryScreen(
     favorite: (String) -> Unit,
     choose: () -> Unit,
     view: String = "grid",
+    initialSearch: String? = null,
     changeView: (String) -> Unit = {},
 ) {
-    var search by rememberSaveable { mutableStateOf("") }
+    var search by rememberSaveable(initialSearch) { mutableStateOf(initialSearch.orEmpty()) }
     var filter by rememberSaveable { mutableStateOf("All files") }
     val complete = records.filter { it.status == TransferStatus.COMPLETE }
     val visible = complete.filter { record ->

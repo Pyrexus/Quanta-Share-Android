@@ -4,7 +4,6 @@ import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -23,10 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -45,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.AppTheme
 import app.quantashare.android.ui.theme.AppFont
 import app.quantashare.android.ui.theme.Appearance
-import app.quantashare.android.ui.theme.Glass
 import app.quantashare.android.ui.theme.LocalAppearance
 import app.quantashare.android.ui.theme.LocalOled
 import app.quantashare.android.ui.theme.LocalSetAppearance
@@ -55,9 +57,11 @@ import app.quantashare.android.ui.theme.paletteColors
 
 @Composable
 internal fun AppearanceLink(onClick: () -> Unit) {
-    GlassPanel(
-        Modifier.fillMaxWidth().testTag("settings.appearance")
-            .clip(MaterialTheme.shapes.extraLarge).clickable(role = Role.Button, onClick = onClick),
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().testTag("settings.appearance"),
+        shape = MaterialTheme.shapes.extraLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
             Modifier.padding(18.dp),
@@ -68,7 +72,7 @@ internal fun AppearanceLink(onClick: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Appearance", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Theme, colours, fonts and Liquid Glass",
+                    "Choose a theme, calm colours and one of ten fonts",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -108,21 +112,25 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            GlassPanel(Modifier.fillMaxWidth()) {
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
                 Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Share files", style = MaterialTheme.typography.headlineSmall)
+                        Text("Made for sharing", style = MaterialTheme.typography.headlineSmall)
                         Text(
                             look.font.label + " · " + look.palette.label,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (LocalDensity.current.fontScale < 1.5f) UploadEmblem(Modifier.size(100.dp, 80.dp))
+                    if (LocalDensity.current.fontScale < 1.5f) UploadEmblem(Modifier.size(108.dp, 88.dp))
                 }
             }
             OptionGroup("Theme") {
@@ -174,9 +182,10 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
             }
             OptionGroup("Fonts", look.font.label) {
                 AppFont.entries.forEach { font ->
+                    val optionWidth = Modifier.widthIn(min = 108.dp)
                     Option(
-                        if (font == AppFont.FLEX) "Flex" else font.label,
-                        look.font == font, "font.${font.name.lowercase()}", Modifier.weight(1f),
+                        font.label,
+                        look.font == font, "font.${font.name.lowercase()}", optionWidth,
                         { update(look.copy(font = font)) },
                     ) {
                         Text(
@@ -185,21 +194,6 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
                         )
                     }
                 }
-            }
-            OptionGroup("Liquid Glass") {
-                Glass.entries.forEach { glass ->
-                    Option(
-                        glass.label, look.glass == glass, "glass.${glass.name.lowercase()}",
-                        Modifier.weight(1f), { update(look.copy(glass = glass)) },
-                    )
-                }
-            }
-            Box(Modifier.clip(MaterialTheme.shapes.large)) {
-                SettingSwitch(
-                    "Reduce motion", "Minimise transitions and animated effects.", QuantaIcons.Motion,
-                    look.reduceMotion, { update(look.copy(reduceMotion = it)) },
-                    tag = "settings.motion",
-                )
             }
         }
     }
@@ -236,7 +230,12 @@ private fun OptionGroup(
         }
         FlowRow(
             Modifier.fillMaxWidth().selectableGroup(),
-            maxItemsInEachRow = if (!swatches && LocalDensity.current.fontScale > 1.5f) 1 else Int.MAX_VALUE,
+            maxItemsInEachRow = when {
+                swatches -> 5
+                title == "Fonts" -> 3
+                LocalDensity.current.fontScale > 1.5f -> 1
+                else -> Int.MAX_VALUE
+            },
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             content = content,

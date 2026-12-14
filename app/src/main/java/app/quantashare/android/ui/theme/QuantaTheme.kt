@@ -1,6 +1,7 @@
 package app.quantashare.android.ui.theme
 
 import android.os.Build
+import androidx.annotation.FontRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
@@ -62,11 +63,39 @@ private fun googleSansFlex(opticalSize: Int, roundness: Float) =
 private val GoogleSansFlex = googleSansFlex(opticalSize = 18, roundness = 30f)
 private val GoogleSansFlexDisplay = googleSansFlex(opticalSize = 36, roundness = 60f)
 
+// These are the four weights used by our text styles, supported by every bundled family.
+@OptIn(ExperimentalTextApi::class)
+private fun variableFamily(@FontRes resource: Int) =
+    FontFamily(
+        (400..700 step 100).map { weight ->
+            Font(
+                resId = resource,
+                weight = FontWeight(weight),
+                variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
+            )
+        },
+    )
+
+private val Inter = variableFamily(R.font.inter)
+private val DmSans = variableFamily(R.font.dm_sans)
+private val Manrope = variableFamily(R.font.manrope)
+private val Nunito = variableFamily(R.font.nunito)
+private val Lora = variableFamily(R.font.lora)
+private val SourceSans3 = variableFamily(R.font.source_sans_3)
+private val Rubik = variableFamily(R.font.rubik)
+
 fun AppFont.family(): FontFamily =
     when (this) {
         AppFont.FLEX -> GoogleSansFlex
         AppFont.SYSTEM -> FontFamily.Default
         AppFont.SERIF -> FontFamily.Serif
+        AppFont.INTER -> Inter
+        AppFont.DM_SANS -> DmSans
+        AppFont.MANROPE -> Manrope
+        AppFont.NUNITO -> Nunito
+        AppFont.LORA -> Lora
+        AppFont.SOURCE_SANS_3 -> SourceSans3
+        AppFont.RUBIK -> Rubik
     }
 
 private fun typography(
@@ -336,7 +365,7 @@ fun QuantaTheme(preferences: Preferences = Preferences(), content: @Composable (
             AppTheme.LIGHT -> false
         }
     ProvideAppearance { appearance ->
-        val reduced = preferences.reduceMotion || appearance.reduceMotion
+        val reduced = preferences.reduceMotion
         val duration = if (reduced) 0 else 300
         val target = paletteColors(appearance.palette, dark)
         // Cross-fading between dark and light passes through unreadable grey-on-grey.

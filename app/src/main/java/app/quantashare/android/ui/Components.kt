@@ -48,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,8 +55,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import app.quantashare.android.ui.theme.Glass
-import app.quantashare.android.ui.theme.LocalAppearance
 import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.util.FileRules
 import kotlinx.coroutines.Dispatchers
@@ -141,12 +138,7 @@ fun ProfileAvatar(name: String?, photoUrl: String?, modifier: Modifier = Modifie
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
-                ?: Icon(
-                    QuantaIcons.Profile,
-                    "Open profile and settings",
-                    Modifier.size(21.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
+                ?: ProfileCompanion(Modifier.matchParentSize().padding(2.dp), animated = false)
         }
     }
 }
@@ -477,7 +469,6 @@ fun FileFilterRow(labels: List<String>, selected: String, select: (String) -> Un
 @Composable
 fun UploadEmblem(modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    val glass = LocalAppearance.current.glass
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val unit = minOf(maxWidth / 1.8f, maxHeight)
         val tile = RoundedCornerShape(unit * .15f)
@@ -498,15 +489,8 @@ fun UploadEmblem(modifier: Modifier = Modifier) {
                 )
             }
         }
-        val lens = if (glass == Glass.OFF) Modifier.background(colors.primaryContainer, pocket)
-        else Modifier.background(
-            Brush.linearGradient(
-                listOf(
-                    colors.surfaceContainerLowest.copy(alpha = .98f),
-                    colors.primaryContainer.copy(alpha = if (glass == Glass.SOFT) .89f else .73f),
-                ),
-            ), pocket,
-        ).border(1.dp, Color.White.copy(alpha = .68f), pocket)
+        val lens = Modifier.background(colors.primaryContainer, pocket)
+            .border(1.dp, colors.outlineVariant, pocket)
         Box(
             Modifier.offset(y = unit * .14f).size(unit * .90f, unit * .65f).then(lens),
             contentAlignment = Alignment.Center,

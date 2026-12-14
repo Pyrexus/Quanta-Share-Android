@@ -22,21 +22,21 @@ internal fun ColorScheme.withPalette(palette: Palette, dark: Boolean): ColorSche
             Palette.WALLPAPER, Palette.QUANTA -> return this
             Palette.LAGOON ->
                 Accents(
-                    Tones(0xFF003732, 0xFF004F48, 0xFF00665D, 0xFF6FE0CD, 0xFFA0F5E2),
-                    Tones(0xFF003357, 0xFF134D73, 0xFF1E5B88, 0xFF91CEFF, 0xFFD4EAFF),
-                    Tones(0xFF1A2964, 0xFF314486, 0xFF4558A4, 0xFFB6C4FF, 0xFFE1E5FF),
+                    Tones(0xFF1B3B34, 0xFF35564C, 0xFF4B6C60, 0xFFB3CBBE, 0xFFE0EAE3),
+                    Tones(0xFF20384B, 0xFF2D4E61, 0xFF587489, 0xFFB4CAD6, 0xFFE2EBF0),
+                    Tones(0xFF4A3927, 0xFF584A33, 0xFF796A50, 0xFFD6C8A9, 0xFFEFE8DA),
                 )
             Palette.ORCHID ->
                 Accents(
-                    Tones(0xFF401074, 0xFF582199, 0xFF7137BA, 0xFFD7B8FF, 0xFFEFDEFF),
-                    Tones(0xFF601335, 0xFF7A254A, 0xFF95345F, 0xFFFFADCC, 0xFFFFD9E6),
-                    Tones(0xFF003640, 0xFF004E5D, 0xFF006576, 0xFF75D5E7, 0xFFB9F3FE),
+                    Tones(0xFF352B46, 0xFF4D4362, 0xFF645A79, 0xFFC3B7D6, 0xFFE8E2F0),
+                    Tones(0xFF4B2D3A, 0xFF5A3548, 0xFF80586A, 0xFFD6B6BE, 0xFFF1E2E6),
+                    Tones(0xFF263F51, 0xFF334E60, 0xFF5A778A, 0xFFB8CDD8, 0xFFE3ECEF),
                 )
             Palette.SUNSET ->
                 Accents(
-                    Tones(0xFF651900, 0xFF862B11, 0xFFA83A23, 0xFFFFB59F, 0xFFFFDBCE),
-                    Tones(0xFF492900, 0xFF684000, 0xFF80500D, 0xFFFAC071, 0xFFFFE3B6),
-                    Tones(0xFF003B38, 0xFF00534E, 0xFF006662, 0xFF70DAD0, 0xFFA1F5EB),
+                    Tones(0xFF472D27, 0xFF5B3E37, 0xFF78584E, 0xFFD2B7AD, 0xFFEDE0DA),
+                    Tones(0xFF493825, 0xFF57452F, 0xFF796A50, 0xFFD6C7A8, 0xFFEFE7D7),
+                    Tones(0xFF203B39, 0xFF344F4A, 0xFF58736E, 0xFFB6CBC6, 0xFFE2EBE7),
                 )
         }
     fun tint(surface: Color) = lerp(surface, if (dark) p.ink else p.pale, 0.16f)

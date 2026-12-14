@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -35,10 +36,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -60,23 +59,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.R
 import app.quantashare.android.data.AppState
-import app.quantashare.android.data.AppTheme
 import app.quantashare.android.data.TransferKind
 import app.quantashare.android.data.TransferStatus
 import app.quantashare.android.ui.theme.LocalMotion
-import app.quantashare.android.ui.theme.LocalOled
 import app.quantashare.android.util.FileRules
 
 private enum class Tab(val label: String, val icon: ImageVector) {
@@ -101,17 +95,24 @@ fun QuantaApp(
     var info by rememberSaveable { mutableStateOf<String?>(null) }
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmId by rememberSaveable { mutableStateOf<String?>(null) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var cloudSearch by rememberSaveable { mutableStateOf("") }
+    var cloudFileId by rememberSaveable { mutableStateOf<String?>(null) }
     val duration = LocalMotion.current
-    val oled = LocalOled.current
     LaunchedEffect(ui.route) {
         ui.route?.let { route ->
             if (Tab.entries.any { it.name == route }) tabName = route
             actions.routeConsumed()
         }
     }
+    LaunchedEffect(searchOpen, ui.authSignedIn) {
+        if (searchOpen && ui.authSignedIn) actions.browseCloud(null, "My Cloud")
+    }
     LaunchedEffect(tab) { if (tab == Tab.LIBRARY) actions.refreshCloud() }
+    BackHandler(searchOpen) { searchOpen = false }
     BackHandler(
-        tab != Tab.HOME &&
+        !searchOpen && tab != Tab.HOME &&
             detailsId == null &&
             info == null &&
             confirm == null &&
@@ -189,30 +190,31 @@ fun QuantaApp(
                         },
                         actions = {
                             IconButton(
+                                {
+                                    searchQuery = ""
+                                    searchOpen = true
+                                },
+                                Modifier.size(48.dp).testTag("nav.search").semantics {
+                                    contentDescription = "Search files across Cloud, shares and this device"
+                                },
+                            ) {
+                                Icon(QuantaIcons.Search, null, Modifier.size(24.dp))
+                            }
+                            IconButton(
                                 { tabName = Tab.SETTINGS.name },
-                                Modifier.testTag("nav.settings").semantics {
+                                Modifier.size(48.dp).testTag("nav.settings").semantics {
                                     contentDescription = "Open profile and settings"
                                 },
                             ) {
-                                ProfileAvatar(
-                                    state.cloudIdentity?.name,
-                                    state.cloudIdentity?.photoUrl,
-                                    Modifier.size(32.dp),
-                                )
-                            }
-                            FilledTonalIconButton(
-                                {
-                                    actions.preferences {
-                                        it.copy(theme = if (oled) AppTheme.LIGHT else AppTheme.OLED)
-                                    }
-                                },
-                                modifier = Modifier.testTag("theme.toggle"),
-                                shapes = IconButtonDefaults.shapes(),
-                            ) {
-                                Icon(
-                                    if (oled) QuantaIcons.Sun else QuantaIcons.Moon,
-                                    if (oled) "Switch to light theme" else "Switch to OLED theme",
-                                )
+                                if (ui.authSignedIn) {
+                                    ProfileAvatar(
+                                        state.cloudIdentity?.name,
+                                        state.cloudIdentity?.photoUrl,
+                                        Modifier.size(40.dp),
+                                    )
+                                } else {
+                                    ProfileCompanion(Modifier.size(40.dp), animated = false)
+                                }
                             }
                         },
                         expandedHeight = 64.dp,
@@ -224,19 +226,15 @@ fun QuantaApp(
                 },
                 bottomBar = {
                     if (!wide) {
-                        val focus = when (tab) {
-                            Tab.HOME -> 1f / 6f
-                            Tab.LIBRARY -> 5f / 6f
-                            else -> .5f
-                        }
-                        GlassPanel(
+                        Surface(
                             Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 6.dp),
-                            radius = 36.dp,
-                            focus = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1 - focus else focus,
+                            shape = RoundedCornerShape(32.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            tonalElevation = 2.dp,
                         ) {
                             NavigationBar(
                                 Modifier.heightIn(min = 72.dp),
-                                containerColor = Color.Transparent,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                                 tonalElevation = 0.dp,
                                 windowInsets = WindowInsets(0, 0, 0, 0),
                             ) {
@@ -281,6 +279,24 @@ fun QuantaApp(
                                 NoticeCard(historyError, error = true)
                                 TextButton({ confirm = "reset" }) { Text("Reset local history") }
                             }
+                        else if (searchOpen)
+                            SearchScreen(
+                                state = state,
+                                ui = ui,
+                                initialQuery = searchQuery,
+                                onQueryChange = { searchQuery = it },
+                                onBack = { searchOpen = false },
+                                openCloud = { id ->
+                                    cloudSearch = searchQuery
+                                    cloudFileId = id
+                                    searchOpen = false
+                                    tabName = Tab.LIBRARY.name
+                                },
+                                openRecord = { id, _ ->
+                                    searchOpen = false
+                                    detailsId = id
+                                },
+                            )
                         else
                             AnimatedContent(
                                 tab,
@@ -325,7 +341,16 @@ fun QuantaApp(
                                             remove,
                                             actions.chooseFiles,
                                         )
-                                    Tab.LIBRARY -> CloudScreen(state, ui, actions, details)
+                                    Tab.LIBRARY ->
+                                        CloudScreen(
+                                            state,
+                                            ui,
+                                            actions,
+                                            details,
+                                            initialQuery = cloudSearch,
+                                            initialFileId = cloudFileId,
+                                            onInitialFileConsumed = { cloudFileId = null },
+                                        )
                                     Tab.SETTINGS ->
                                         SettingsScreen(
                                             state.preferences,

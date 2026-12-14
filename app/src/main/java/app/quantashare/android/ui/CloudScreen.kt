@@ -75,13 +75,23 @@ fun CloudScreen(
     ui: TransientState,
     actions: AppActions,
     localDetails: (String) -> Unit,
+    initialQuery: String? = null,
+    initialFileId: String? = null,
+    onInitialFileConsumed: () -> Unit = {},
 ) {
-    var search by rememberSaveable { mutableStateOf("") }
+    var search by rememberSaveable(initialQuery) { mutableStateOf(initialQuery.orEmpty()) }
     var category by rememberSaveable { mutableStateOf("All files") }
-    var device by rememberSaveable { mutableStateOf(false) }
+    var device by rememberSaveable(initialQuery) { mutableStateOf(false) }
     var folderDialog by rememberSaveable { mutableStateOf(false) }
     var folderName by rememberSaveable { mutableStateOf("") }
     var selected by remember { mutableStateOf<CloudFile?>(null) }
+    androidx.compose.runtime.LaunchedEffect(initialFileId, ui.cloud.files) {
+        val id = initialFileId ?: return@LaunchedEffect
+        ui.cloud.files.firstOrNull { it.id == id }?.let {
+            selected = it
+            onInitialFileConsumed()
+        }
+    }
     val sort = ui.cloudSort.replaceFirstChar { it.uppercase() }
     var sortMenu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -130,6 +140,7 @@ fun CloudScreen(
                 actions.favorite,
                 actions.chooseFiles,
                 view,
+                initialSearch = search,
             ) { mode ->
                 actions.preferences { it.copy(cloudView = mode) }
             }

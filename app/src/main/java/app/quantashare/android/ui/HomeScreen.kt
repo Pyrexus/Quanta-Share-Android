@@ -75,16 +75,20 @@ fun HomeScreen(
                     )
                 }
             item {
-                GlassPanel(Modifier.fillMaxWidth()) {
+                Surface(
+                    Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = colors.surfaceContainerLow,
+                ) {
                     Column(
-                        Modifier.padding(20.dp),
+                        Modifier.padding(horizontal = 24.dp, vertical = 26.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(11.dp),
                     ) {
-                        UploadEmblem(Modifier.fillMaxWidth().height(112.dp))
+                        UploadEmblem(Modifier.fillMaxWidth().height(136.dp))
                         Text(
                             "Share files",
-                            style = MaterialTheme.typography.headlineMedium,
+                            style = MaterialTheme.typography.headlineLarge,
                             textAlign = TextAlign.Center,
                         )
                         Text(
@@ -97,8 +101,8 @@ fun HomeScreen(
                             onClick = choose,
                             shapes = ButtonDefaults.shapes(),
                             modifier =
-                                Modifier.fillMaxWidth().padding(top = 8.dp)
-                                    .heightIn(min = 56.dp).testTag("home.choose"),
+                                Modifier.fillMaxWidth().padding(top = 10.dp)
+                                    .heightIn(min = 60.dp).testTag("home.choose"),
                             enabled = service.available != false,
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                         ) {
