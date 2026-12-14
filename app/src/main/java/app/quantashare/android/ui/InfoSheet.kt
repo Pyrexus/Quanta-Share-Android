@@ -78,7 +78,7 @@ fun InfoSheet(kind: String, dismiss: () -> Unit, docs: (String) -> Unit) {
                     Text("Developer API")
                 }
                 Text(
-                    "Google Sans Flex is distributed under the SIL Open Font License. Google Material Symbols Round are licensed under Apache 2.0. This application and its original code are licensed under MIT. Dependency licences are included in the project documentation.",
+                    "Google Sans Flex is distributed under the SIL Open Font License. Phosphor Icons are distributed under the MIT License. This application and its original code are licensed under MIT. Dependency licences are included in the project documentation.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

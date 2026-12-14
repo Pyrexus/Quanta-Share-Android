@@ -23,7 +23,6 @@ import app.quantashare.android.network.ApiException
 import app.quantashare.android.network.Completion
 import app.quantashare.android.network.QuantaApi
 import app.quantashare.android.network.SharedFile
-import app.quantashare.android.network.replaySafe
 import app.quantashare.android.security.EncryptedFileCache
 import app.quantashare.android.util.FileRules
 import java.security.SecureRandom
@@ -36,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class TransferCoordinator(
     private val context: Context,
@@ -81,7 +81,7 @@ class TransferCoordinator(
             repository.awaitLoaded()
             TransferRecord(UUID.randomUUID().toString(), nextJobId(repository.state.value.records.map { it.jobId }.toSet()), TransferKind.DOWNLOAD,
                 FileRules.name(file.name), FileRules.mime(file.mime), file.size, destinationUri = destination,
-                shareToken = token, shareUrl = api.webUrls.shareUrl(token), oneTimeShare = file.one_time, shareExpiresAt = file.expires_at,
+                shareToken = token, shareUrl = api.webUrls.shareUrl(token), senderName = file.sender_name, oneTimeShare = file.one_time, shareExpiresAt = file.expires_at,
                 privateCloudFileId = file.cloud_file_id, cloudProfileId = if (file.cloud_file_id != null) repository.state.value.cloudIdentity?.id else null).also { repository.add(listOf(it)) }
         }
         schedule(record)
@@ -110,16 +110,24 @@ class TransferCoordinator(
         if (!success) repository.update(record.id, record.epoch) { it.copy(status = TransferStatus.PAUSED, error = "Android could not start this transfer. Keep the app open and tap Resume.", errorCode = "SCHEDULING_FAILED") }
     }
     private fun stop(record: TransferRecord) {
-        if (Build.VERSION.SDK_INT >= 34) context.getSystemService(JobScheduler::class.java).cancel(record.jobId)
-        else WorkManager.getInstance(context).cancelUniqueWork("transfer:${record.id}")
-        notifications.dismiss(record)
+        engine.interrupt(record.id, record.epoch)
+        // A delayed scheduler callback is harmless once its epoch is obsolete.
+        // A platform error must not prevent the server cleanup from running.
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 34) context.getSystemService(JobScheduler::class.java).cancel(record.jobId)
+            else WorkManager.getInstance(context).cancelUniqueWork("transfer:${record.id}")
+        }
+        runCatching { notifications.dismiss(record) }
     }
     suspend fun pause(id: String, expectedEpoch: Long? = null) = withContext(Dispatchers.IO) {
         controls.withLock {
             repository.awaitLoaded()
             val old = repository.record(id) ?: return@withLock
             if (!old.status.pending || old.status == TransferStatus.CANCELLING || expectedEpoch != null && old.epoch != expectedEpoch) return@withLock
-            repository.update(id, old.epoch) { it.copy(status = TransferStatus.PAUSED, epoch = it.epoch + 1, error = null) }
+            repository.update(id, old.epoch) {
+                if (!it.status.pending || it.status == TransferStatus.CANCELLING) it
+                else it.copy(status = TransferStatus.PAUSED, epoch = it.epoch + 1, error = null, errorCode = null)
+            }?.takeIf { it.epoch != old.epoch } ?: return@withLock
             stop(old)
         }
     }
@@ -144,49 +152,87 @@ class TransferCoordinator(
         }
         if (row != null) schedule(row)
     }
-    suspend fun cancel(id: String) = withContext(Dispatchers.IO) {
+    suspend fun cancel(id: String): Unit = withContext(Dispatchers.IO) {
         val item = controls.withLock {
             repository.awaitLoaded()
             val old = repository.record(id) ?: return@withLock null
-            if (old.status in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED)) return@withLock null
-            val row = repository.update(id, old.epoch) { it.copy(status = TransferStatus.CANCELLING, epoch = it.epoch + 1, error = null) }
-            stop(old); row
-        } ?: return@withContext
-        try { engine.locked(id) {
-            try {
-                if (item.uploadId != null && item.uploadToken != null) {
-                    api.abort(item.uploadId, item.uploadToken)
-                    val state = api.uploadState(item.uploadId, item.uploadToken)
-                    if (state.state == "completed") {
-                        val completed = api.complete(item.uploadId, item.uploadToken)
-                        if (completed !is Completion.Published || completed.value.file.size != item.size) throw TransferFailure("CANCEL_UNCONFIRMED", "This upload has already finished. Resume to retrieve its share link.")
-                        val metadata = if (completed.value.file.sha256 == null) api.head(completed.value.share.token) else null
-                        if (metadata?.size?.let { it != item.size } == true || (completed.value.file.sha256 ?: metadata?.sha256) != item.sha256)
-                            throw TransferFailure("HASH_MISMATCH", "This file could not be verified. Contact support.")
-                        repository.update(id, item.epoch) { it.copy(status = TransferStatus.COMPLETE, shareToken = completed.value.share.token, shareUrl = completed.value.share.url,
-                            shortUrl = completed.value.share.short_url, fileId = completed.value.file.id, shareExpiresAt = completed.value.share.expires_at, oneTimeShare = completed.value.share.one_time,
-                            uploadId = if ((!it.saveToCloud || it.cloudProfileId == null) && it.batchId == null) null else it.uploadId,
-                            uploadToken = if ((!it.saveToCloud || it.cloudProfileId == null) && it.batchId == null) null else it.uploadToken,
-                            cacheReady = false, cachedBytes = 0, progressBytes = it.size, error = "This upload finished before cancellation.") }
-                        cache.delete(id); CloudPublishing.sync(repository, api, refreshCloudIdentity); return@locked
-                    }
-                    if (state.state != "aborted") throw TransferFailure("CANCEL_UNCONFIRMED", "Cancellation could not be confirmed. Try cancelling again.")
+            // Check the latest state inside the write lock. A verified completion
+            // racing with a tap on Cancel must never lose its link or saved file.
+            val row = repository.update(id, old.epoch) {
+                when (it.status) {
+                    TransferStatus.COMPLETE, TransferStatus.CANCELLED, TransferStatus.CANCELLING -> it
+                    else -> it.copy(status = TransferStatus.CANCELLING, epoch = it.epoch + 1, error = null, errorCode = null)
                 }
-                finishCancellation(item)
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                if (error is ApiException && error.status in setOf(401, 404, 410)) finishCancellation(item)
-                else repository.update(id, item.epoch) { it.copy(status = TransferStatus.PAUSED,
-                    error = if (error is ApiException && error.code == "UPLOAD_BUSY") "Verification is already running. Resume to retrieve the link, or cancel again later."
-                        else "Cancellation could not be confirmed. Your progress is retained; try cancelling again.", errorCode = "CANCEL_UNCONFIRMED") }
+            }?.takeIf { it.epoch != old.epoch } ?: return@withLock null
+            stop(old)
+            row
+        } ?: return@withContext
+        try {
+            // The worker is already stopped locally. Bound both the wait for its
+            // writer lock and the remote cleanup, including a stalled connection.
+            val confirmed = withTimeoutOrNull(12_000) {
+                engine.locked(id) { confirmCancellation(item) }
+                true
             }
-        } } catch (cancelled: CancellationException) {
+            if (confirmed == null) {
+                cancellationPending(item, "Transfer stopped. Cleanup timed out. Try cancelling again when connected.")
+            } else if (item.batchId != null || repository.record(id)?.status == TransferStatus.COMPLETE) {
+                // The cancelled member may have been the last pending file in a collection.
+                scope.launch(Dispatchers.IO) {
+                    try { CloudPublishing.sync(repository, api, refreshCloudIdentity) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { /* Completed rows retain their retry state. */ }
+                }
+            }
+        } catch (cancelled: CancellationException) {
             withContext(NonCancellable) {
-                repository.update(id, item.epoch) { if (it.status == TransferStatus.CANCELLING) it.copy(status = TransferStatus.PAUSED,
-                    error = "Cancellation was interrupted. Cancel again to confirm cleanup, or resume when you are ready.", errorCode = "CANCEL_UNCONFIRMED") else it }
+                cancellationPending(item, "Cancellation was interrupted. Cancel again to confirm cleanup, or resume when you are ready.")
             }
             throw cancelled
+        } catch (error: Exception) {
+            cancellationPending(item, when {
+                error is ApiException && error.code == "UPLOAD_BUSY" ->
+                    "Verification is already running. Resume to retrieve the link, or cancel again later."
+                error is TransferFailure && error.message != null -> checkNotNull(error.message)
+                else -> "Transfer stopped. Cleanup could not be confirmed. Try cancelling again when connected."
+            })
         }
+        Unit
+    }
+
+    private suspend fun cancellationPending(item: TransferRecord, message: String) {
+        repository.update(item.id, item.epoch) {
+            if (it.status != TransferStatus.CANCELLING) it
+            else it.copy(status = TransferStatus.PAUSED, error = message, errorCode = "CANCEL_UNCONFIRMED")
+        }
+    }
+
+    private suspend fun confirmCancellation(item: TransferRecord) {
+        if (item.uploadId == null || item.uploadToken == null) return finishCancellation(item)
+        val state = try {
+            api.abort(item.uploadId, item.uploadToken)
+            api.uploadState(item.uploadId, item.uploadToken)
+        } catch (error: ApiException) {
+            if (error.status in setOf(401, 404, 410)) return finishCancellation(item)
+            throw error
+        }
+        if (state.state == "aborted") return finishCancellation(item)
+        if (state.state != "completed") throw TransferFailure("CANCEL_UNCONFIRMED", "Cancellation could not be confirmed. Try cancelling again.")
+
+        val completed = api.complete(item.uploadId, item.uploadToken)
+        if (completed !is Completion.Published || completed.value.file.size != item.size)
+            throw TransferFailure("CANCEL_UNCONFIRMED", "This upload has already finished. Resume to retrieve its share link.")
+        val metadata = if (completed.value.file.sha256 == null) api.head(completed.value.share.token) else null
+        if (metadata?.size?.let { it != item.size } == true || (completed.value.file.sha256 ?: metadata?.sha256) != item.sha256)
+            throw TransferFailure("HASH_MISMATCH", "This file could not be verified. Contact support.")
+        repository.update(item.id, item.epoch) {
+            val retain = it.saveToCloud && it.cloudProfileId != null || it.batchId != null
+            it.copy(status = TransferStatus.COMPLETE, shareToken = completed.value.share.token, shareUrl = completed.value.share.url,
+                shortUrl = completed.value.share.short_url, fileId = completed.value.file.id, shareExpiresAt = completed.value.share.expires_at, oneTimeShare = completed.value.share.one_time,
+                uploadId = if (retain) it.uploadId else null, uploadToken = if (retain) it.uploadToken else null,
+                cacheReady = false, cachedBytes = 0, progressBytes = it.size, error = "This upload finished before cancellation.")
+        }
+        cache.delete(item.id)
     }
     private suspend fun finishCancellation(item: TransferRecord) {
         val deleted = if (item.kind == TransferKind.DOWNLOAD && item.destinationUri != null) content.deleteDestination(item.destinationUri) else true

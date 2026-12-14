@@ -21,28 +21,36 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.AppTheme
@@ -61,10 +69,10 @@ internal fun AppearanceLink(onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().testTag("settings.appearance"),
         shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        colors = CardDefaults.cardColors(containerColor = settingsCardColor()),
     ) {
         Row(
-            Modifier.padding(18.dp),
+            Modifier.padding(horizontal = 18.dp, vertical = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -72,7 +80,7 @@ internal fun AppearanceLink(onClick: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Appearance", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Choose a theme, calm colours and one of ten fonts",
+                    "Theme, colours and font",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -115,7 +123,7 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
             Surface(
                 Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = settingsCardColor(),
             ) {
                 Row(
                     Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
@@ -146,29 +154,16 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
                     ) { Icon(icon, null, Modifier.size(24.dp)) }
                 }
             }
-            OptionGroup("Colours", look.palette.label, swatches = true) {
+            OptionGroup("Colours", swatches = true) {
                 Palette.entries.forEach { palette ->
                     if (palette != Palette.WALLPAPER || Build.VERSION.SDK_INT >= 31) {
-                        val selected = look.palette == palette
-                        Box(
-                            Modifier.weight(1f).heightIn(min = 54.dp).clip(CircleShape)
-                                .testTag("settings.palette.${palette.name.lowercase()}")
-                                .semantics { contentDescription = palette.label }
-                                .selectable(selected, role = Role.RadioButton) {
-                                    update(look.copy(palette = palette))
-                                },
-                            contentAlignment = Alignment.Center,
+                        Option(
+                            palette.label, look.palette == palette, "palette." + palette.name.lowercase(),
+                            Modifier.weight(1f), { update(look.copy(palette = palette)) },
                         ) {
-                            Box(
-                                Modifier.size(50.dp).border(
-                                    2.dp,
-                                    if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                    CircleShape,
-                                ),
-                                contentAlignment = Alignment.Center,
-                            ) {
+                            Box(contentAlignment = Alignment.Center) {
                                 PaletteSample(palette)
-                                if (selected) {
+                                if (look.palette == palette) {
                                     Icon(
                                         QuantaIcons.Check, null,
                                         Modifier.size(22.dp).background(MaterialTheme.colorScheme.surface, CircleShape).padding(2.dp),
@@ -180,19 +175,67 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
                     }
                 }
             }
-            OptionGroup("Fonts", look.font.label) {
-                AppFont.entries.forEach { font ->
-                    val optionWidth = Modifier.widthIn(min = 108.dp)
-                    Option(
-                        font.label,
-                        look.font == font, "font.${font.name.lowercase()}", optionWidth,
-                        { update(look.copy(font = font)) },
-                    ) {
-                        Text(
-                            "Aa", Modifier.clearAndSetSemantics {},
-                            fontFamily = font.family(), style = MaterialTheme.typography.titleLarge,
-                        )
+            FontMenu(look.font) { update(look.copy(font = it)) }
+        }
+    }
+}
+
+@Composable
+private fun FontMenu(font: AppFont, select: (AppFont) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Font", Modifier.padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+        Box {
+            Surface(
+                onClick = { expanded = true },
+                modifier = Modifier.fillMaxWidth().testTag("settings.fontMenu").semantics {
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                },
+                color = settingsCardColor(),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(42.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                        Text("Aa", Modifier.clearAndSetSemantics {}, fontFamily = font.family(),
+                            color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleMedium)
                     }
+                    Text(font.label, Modifier.weight(1f), fontFamily = font.family(), style = MaterialTheme.typography.titleMedium)
+                    Icon(QuantaIcons.Chevron, null, Modifier.size(22.dp).rotate(if (expanded) -90f else 90f))
+                }
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.widthIn(min = 260.dp).heightIn(max = 340.dp),
+                shape = MaterialTheme.shapes.large,
+                containerColor = colors.surfaceContainer,
+            ) {
+                AppFont.entries.forEach { choice ->
+                    val checked = choice == font
+                    DropdownMenuItem(
+                        modifier = Modifier.testTag("settings.font." + choice.name.lowercase())
+                            .semantics { selected = checked }
+                            .background(if (checked) colors.primaryContainer else Color.Transparent),
+                        text = { Text(choice.label, fontFamily = choice.family(),
+                            color = if (checked) colors.onPrimaryContainer else colors.onSurface) },
+                        leadingIcon = {
+                            Text("Aa", Modifier.clearAndSetSemantics {}, fontFamily = choice.family(),
+                                color = if (checked) colors.onPrimaryContainer else colors.primary,
+                                style = MaterialTheme.typography.titleLarge)
+                        },
+                        trailingIcon = if (checked) {
+                            { Icon(QuantaIcons.Check, null, Modifier.size(20.dp), tint = colors.onPrimaryContainer) }
+                        } else null,
+                        onClick = {
+                            expanded = false
+                            select(choice)
+                        },
+                    )
                 }
             }
         }
@@ -212,28 +255,16 @@ private fun PaletteSample(palette: Palette) {
 @Composable
 private fun OptionGroup(
     title: String,
-    value: String? = null,
     swatches: Boolean = false,
     content: @Composable FlowRowScope.() -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            if (value != null) Text(
-                value, Modifier.weight(1f), textAlign = TextAlign.End,
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(title, Modifier.padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         FlowRow(
             Modifier.fillMaxWidth().selectableGroup(),
             maxItemsInEachRow = when {
-                swatches -> 5
-                title == "Fonts" -> 3
                 LocalDensity.current.fontScale > 1.5f -> 1
+                swatches -> 3
                 else -> Int.MAX_VALUE
             },
             horizontalArrangement = Arrangement.spacedBy(6.dp),

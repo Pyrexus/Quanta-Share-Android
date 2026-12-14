@@ -365,7 +365,7 @@ fun QuantaTheme(preferences: Preferences = Preferences(), content: @Composable (
             AppTheme.LIGHT -> false
         }
     ProvideAppearance { appearance ->
-        val reduced = preferences.reduceMotion
+        val reduced = preferences.reduceMotion || !android.animation.ValueAnimator.areAnimatorsEnabled()
         val duration = if (reduced) 0 else 300
         val target = paletteColors(appearance.palette, dark)
         // Cross-fading between dark and light passes through unreadable grey-on-grey.

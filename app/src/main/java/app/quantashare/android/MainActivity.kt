@@ -38,6 +38,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -55,6 +56,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.quantashare.android.data.TransferRecord
 import app.quantashare.android.ui.AppActions
+import app.quantashare.android.ui.LocalCompanionSeed
+import app.quantashare.android.ui.rememberCompanionSeed
 import app.quantashare.android.ui.PendingSave
 import app.quantashare.android.ui.QuantaApp
 import app.quantashare.android.ui.QuantaIcons
@@ -64,6 +67,7 @@ import app.quantashare.android.ui.theme.LocalOled
 import app.quantashare.android.ui.theme.QuantaTheme
 import app.quantashare.android.util.FileRules
 import app.quantashare.android.util.BrandedQr
+import app.quantashare.android.util.companionSeed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,7 +88,10 @@ class MainActivity : FragmentActivity() {
         if (uri != null && url != null) lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val bitmap = BrandedQr.create(url, poster = true)
+                    val bitmap = BrandedQr.create(
+                        url, poster = true,
+                        seed = companionSeed(applicationContext, model.state.value.cloudIdentity),
+                    )
                     try { contentResolver.openOutputStream(uri, "w")?.use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } ?: error("Destination unavailable") }
                     finally { bitmap.recycle() }
                 }
@@ -180,7 +187,9 @@ class MainActivity : FragmentActivity() {
                             authError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
                             Button({ authenticate("unlock") }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("lock.unlock"), shapes = ButtonDefaults.shapes()) { Text("Unlock Quanta Share") }
                             if (!lockAvailable) TextButton({ openExternal(Intent(Settings.ACTION_SECURITY_SETTINGS)) }) { Text("Set up a device screen lock") }
-                        } else QuantaApp(state, ui, actions(), lockAvailable, historyError)
+                        } else CompositionLocalProvider(LocalCompanionSeed provides rememberCompanionSeed(state.cloudIdentity)) {
+                            QuantaApp(state, ui, actions(), lockAvailable, historyError)
+                        }
                         if (!locked) SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(horizontal = 20.dp, vertical = 104.dp)) { data ->
                             Snackbar(data, shape = MaterialTheme.shapes.large)
                         }
@@ -209,6 +218,9 @@ class MainActivity : FragmentActivity() {
         copy = ::copyPrivate, share = ::sharePrivate, openFile = ::openSavedFile,
         docs = { kind -> if (kind in setOf("docs", "developers")) openExternal(Intent(Intent.ACTION_VIEW, Uri.parse(model.graph.api.webUrls.endpoint(kind).toString()))) },
         report = ::report,
+        retrySync = model::retrySync,
+        searchCloud = model::searchCloud,
+        openSearchDocument = ::openDocument,
         refreshCloud = model::refreshCloud, browseCloud = model::browseCloud, createFolder = { model.createFolder(it) },
         renameCloud = { id, name -> model.renameCloud(id, name) }, removeCloud = { model.removeCloud(it) },
         moveCloud = { id, folder -> model.moveCloud(id, folder) },
@@ -270,7 +282,13 @@ class MainActivity : FragmentActivity() {
     private fun openSavedFile(record: TransferRecord) {
         if (!safeToInteract()) return
         val uri = record.destinationUri?.let(Uri::parse)?.takeIf { it.scheme == "content" } ?: return
-        openExternal(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(uri, FileRules.mime(record.mime)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Open saved file"))
+        openDocument(uri, record.mime)
+    }
+    private fun openDocument(uri: Uri, mime: String) {
+        if (!safeToInteract() || uri.scheme != "content") return
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, FileRules.mime(mime))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        openExternal(Intent.createChooser(view, "Open file"))
     }
     private fun report(token: String?) {
         val email = model.abuseEmail

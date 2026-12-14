@@ -267,6 +267,19 @@ class CloudControlsTest {
         compose.onNodeWithTag("home.choose").assertIsDisplayed()
     }
 
+    @Test fun globalSearchFiltersByFileTypeAndClearsFilters() {
+        setSearchFixture()
+        openSearch("Aurora", "all")
+        compose.onNodeWithTag("search.filters").performClick()
+        compose.onNodeWithTag("search.filter.File type.IMAGE").performScrollTo().performClick()
+        compose.onNodeWithTag("search.apply").performClick()
+        compose.onNodeWithText("Aurora Cloud.jpg").assertIsDisplayed()
+        compose.onNodeWithText("Aurora Shared.pdf").assertDoesNotExist()
+        compose.onNodeWithText("Aurora Device.txt").assertDoesNotExist()
+        compose.onNodeWithText("Clear filters").performClick()
+        compose.onNodeWithText("Aurora Shared.pdf").assertIsDisplayed()
+    }
+
     @Test fun globalSearchCloudResultOpensItsDetails() {
         setSearchFixture()
         openSearch("Aurora", "cloud")

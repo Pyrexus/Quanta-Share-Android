@@ -21,6 +21,7 @@ enum class Palette(val label: String) {
     LAGOON("Sage"),
     ORCHID("Lavender"),
     SUNSET("Clay"),
+    GOLD("Gold"),
 }
 
 enum class AppFont(val label: String) {

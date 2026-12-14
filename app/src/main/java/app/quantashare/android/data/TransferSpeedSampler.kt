@@ -28,8 +28,8 @@ internal class TransferSpeedSampler(initialBytes: Long, private val startedAt: L
         if (now - lastUsefulAt >= 3_000) speed = 0.0
         measured = true
         sampleAt = now; sampleBytes = highestBytes
-        return Sample(highestBytes, speed.roundToLong().coerceAtLeast(0), now)
+        return Sample(highestBytes, speed.roundToLong().coerceAtLeast(0), now, now - lastUsefulAt)
     }
 
-    internal data class Sample(val bytes: Long, val bytesPerSecond: Long, val at: Long)
+    internal data class Sample(val bytes: Long, val bytesPerSecond: Long, val at: Long, val idleMillis: Long)
 }

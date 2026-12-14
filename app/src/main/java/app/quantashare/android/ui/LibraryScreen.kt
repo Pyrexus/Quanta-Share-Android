@@ -4,8 +4,8 @@ import android.graphics.Bitmap
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import app.quantashare.android.data.TransferKind
 import app.quantashare.android.data.TransferRecord
 import app.quantashare.android.data.TransferStatus
@@ -444,49 +445,57 @@ fun FileDetailsSheet(
 
 @Composable
 fun QrShareCard(url: String, save: () -> Unit) {
-    Surface(
-        Modifier.fillMaxWidth(),
-        RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    var open by remember(url) { mutableStateOf(false) }
+    OutlinedButton(
+        onClick = { open = true },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("qr.toggle"),
     ) {
-        Column(
-            Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text(
-                "Scan to open",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            QrCode(url)
-            FilledTonalButton(
-                save,
-                Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                shape = RoundedCornerShape(24.dp),
-            ) {
-                Icon(QuantaIcons.Download, null, Modifier.size(18.dp))
-                Spacer(Modifier.size(9.dp))
-                Text("Save QR image")
+        Icon(QuantaIcons.QrCode, null, Modifier.size(21.dp))
+        Spacer(Modifier.size(9.dp))
+        Text("Show QR code")
+    }
+    if (open) {
+        val seed = LocalCompanionSeed.current
+        var bitmap by remember(url, seed) { mutableStateOf<Bitmap?>(null) }
+        var failed by remember(url, seed) { mutableStateOf(false) }
+        LaunchedEffect(url, seed) {
+            bitmap = withContext(Dispatchers.Default) {
+                runCatching { BrandedQr.create(url, seed = seed) }.getOrNull()
+            }
+            failed = bitmap == null
+        }
+        Dialog(onDismissRequest = { open = false }) {
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("Scan to open", style = MaterialTheme.typography.titleLarge)
+                    val image = bitmap
+                    when {
+                        failed -> NoticeCard("The QR code could not be created. Share the link instead.", error = true)
+                        image == null -> LoadingState("Creating QR code")
+                        else -> {
+                            Image(
+                                image.asImageBitmap(),
+                                "QR code for this private file link",
+                                Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height)
+                                    .clip(RoundedCornerShape(20.dp)).testTag("qr.image"),
+                            )
+                            FilledTonalButton(
+                                save,
+                                Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("qr.save"),
+                            ) {
+                                Icon(QuantaIcons.Download, null, Modifier.size(18.dp))
+                                Spacer(Modifier.size(9.dp))
+                                Text("Save QR image")
+                            }
+                        }
+                    }
+                    TextButton({ open = false }, Modifier.testTag("qr.close")) { Text("Done") }
+                }
             }
         }
     }
-}
-
-@Composable
-fun QrCode(url: String) {
-    var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(url) {
-        bitmap =
-            withContext(Dispatchers.Default) {
-                BrandedQr.create(url)
-            }
-    }
-    bitmap?.let {
-        Image(
-            it.asImageBitmap(),
-            "QR code for this private file link",
-            Modifier.size(196.dp).clip(RoundedCornerShape(20.dp)).background(Color.White),
-        )
-    } ?: LoadingState("Creating QR code")
 }

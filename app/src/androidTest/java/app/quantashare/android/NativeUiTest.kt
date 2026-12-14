@@ -20,6 +20,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.quantashare.android.data.AppTheme
+import app.quantashare.android.ui.theme.AppFont
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -61,12 +62,12 @@ class NativeUiTest {
         screenshot("appearance")
         compose.onNodeWithTag("settings.theme.oled").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("settings.palette.lagoon").performScrollTo().performClick().assertIsSelected()
-        val fonts = listOf(
-            "flex", "system", "serif", "inter", "dm_sans", "manrope", "nunito", "lora",
-            "source_sans_3", "rubik",
-        )
-        fonts.forEach { font ->
-            compose.onNodeWithTag("settings.font.$font").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("settings.font.rubik").assertDoesNotExist()
+        assertEquals(10, AppFont.entries.size)
+        AppFont.entries.forEach { font ->
+            compose.onNodeWithTag("settings.fontMenu").performScrollTo().performClick()
+            compose.onNodeWithTag("settings.font." + font.name.lowercase()).performScrollTo().performClick()
+            compose.onNodeWithTag("settings.fontMenu").assertTextContains(font.label)
         }
         compose.waitUntil(5_000) { graph.repository.state.value.preferences.theme == AppTheme.OLED }
         screenshot("appearance-custom")
@@ -77,7 +78,7 @@ class NativeUiTest {
         compose.onNodeWithText("Quanta Share").assertIsDisplayed()
         assertEquals(AppTheme.OLED, graph.repository.state.value.preferences.theme)
         compose.onNodeWithTag("settings.palette.lagoon").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("settings.font.rubik").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("settings.fontMenu").performScrollTo().assertTextContains("Rubik")
         compose.onNodeWithTag("appearance.back").performClick()
         compose.onNodeWithTag("settings.list").assertIsDisplayed()
         compose.onNodeWithTag("nav.home").performClick()
@@ -88,7 +89,19 @@ class NativeUiTest {
         compose.onNodeWithTag("appearance.reset").performClick()
         compose.waitUntil(5_000) { graph.repository.state.value.preferences.theme == AppTheme.SYSTEM }
         compose.onNodeWithTag("settings.theme.system").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("settings.font.flex").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("settings.fontMenu").performScrollTo().assertTextContains("Google Sans Flex")
+    }
+
+    @Test fun goldPaletteFollowsBrightnessAndNavigationSelection() {
+        openAppearance()
+        compose.onNodeWithTag("settings.palette.gold").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("settings.theme.light").performScrollTo().performClick().assertIsSelected()
+        screenshot("appearance-gold-light")
+        compose.onNodeWithTag("settings.theme.oled").performClick().assertIsSelected()
+        compose.onNodeWithTag("nav.home").performClick().assertIsSelected()
+        screenshot("home-gold-oled")
+        compose.onNodeWithTag("nav.transfers").performClick().assertIsSelected()
+        screenshot("transfers-gold-oled")
     }
 
     private fun screenshot(name: String) {

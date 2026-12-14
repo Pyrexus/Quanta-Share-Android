@@ -39,10 +39,11 @@ class BrandedQrTest {
             finally { empty.recycle() }
         } finally { rotated.recycle(); poster.recycle(); file.delete() }
     }
-    @Test fun logoAndPosterStylingPreserveScanableFileAndBatchLinks() {
+    @Test fun companionAndBrandingPreserveScannableFileAndBatchLinks() {
         for (prefix in listOf("s", "c")) for (length in listOf(8, 22, 43)) for (poster in listOf(false, true)) {
             val url = "https://quanta-share.100coldice.workers.dev/$prefix/${"q".repeat(length)}"
-            val bitmap = BrandedQr.create(url, poster)
+            val seed = if (prefix == "s") length.toLong() else -length.toLong()
+            val bitmap = BrandedQr.create(url, poster, seed)
             try {
                 val pixels = IntArray(bitmap.width * bitmap.height)
                 bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)

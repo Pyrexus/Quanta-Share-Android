@@ -222,6 +222,26 @@ class TransferEngineTest {
         assertFalse(requests.any { it.path?.contains("/parts/") == true })
     }
 
+    @Test fun interruptStopsAnUnresponsiveUploadWithoutWaitingForAndroidOrOverwritingTheNewEpoch() = runBlocking {
+        streamEnabled = true; stallStream = true
+        sourceBytes = ByteArray(3 * 1024 * 1024) { 5 }
+        val id = UUID.randomUUID().toString()
+        repository.add(listOf(TransferRecord(id, kind = TransferKind.UPLOAD, name = "cancel.bin",
+            size = sourceBytes.size.toLong(), sourceUri = "content://fixture/source", epoch = 3)))
+        val transfer = launch { engine.run(id, 3) }
+        try {
+            withTimeout(10_000) { firstStreamFrame.await() }
+            engine.interrupt(id, 2)
+            assertTrue(transfer.isActive)
+            repository.update(id, 3) { it.copy(status = TransferStatus.CANCELLING, epoch = 4) }
+            engine.interrupt(id, 3)
+            withTimeout(5_000) { transfer.join() }
+            assertEquals(TransferStatus.CANCELLING, repository.record(id)?.status)
+            assertEquals(uploadId, repository.record(id)?.uploadId)
+            assertEquals(0, completedCalls)
+        } finally { transfer.cancelAndJoin() }
+    }
+
     @Test fun interruptedStreamKeepsItsPartialJournalAndResumesWithoutAnotherInitialization() = runBlocking {
         streamEnabled = true; stallStream = true
         sourceBytes = ByteArray(5 * 1024 * 1024 + 17) { (it % 241).toByte() }
