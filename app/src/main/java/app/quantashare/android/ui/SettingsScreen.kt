@@ -2,8 +2,7 @@
 
 package app.quantashare.android.ui
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,10 +15,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalIconButton
@@ -28,9 +29,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,16 +41,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.BuildConfig
-import app.quantashare.android.data.AppTheme
 import app.quantashare.android.data.CloudIdentity
 import app.quantashare.android.data.Preferences
-import app.quantashare.android.ui.theme.LocalMotion
+import app.quantashare.android.update.UpdateState
+
+private enum class SettingsPage { PROFILE, APPEARANCE, UPDATES, ABOUT }
 
 @Composable
 fun SettingsScreen(
@@ -65,16 +64,30 @@ fun SettingsScreen(
     identity: CloudIdentity? = null,
     authLoading: Boolean = false,
     authError: String? = null,
-    update: app.quantashare.android.update.UpdateState =
-        app.quantashare.android.update.UpdateState(),
+    update: UpdateState = UpdateState(),
 ) {
     val colors = MaterialTheme.colorScheme
     val signedIn = identity?.firebaseUid != null
     var editName by rememberSaveable { mutableStateOf(false) }
     var name by
         rememberSaveable(identity?.id, identity?.name) { mutableStateOf(identity?.name.orEmpty()) }
+    val listState = rememberLazyListState()
+    var page by rememberSaveable { mutableStateOf(SettingsPage.PROFILE) }
+    val backToProfile = { page = SettingsPage.PROFILE }
+    BackHandler(enabled = page != SettingsPage.PROFILE, onBack = backToProfile)
+    when (page) {
+        SettingsPage.APPEARANCE -> return AppearanceScreen(
+            theme = preferences.theme,
+            onTheme = { theme -> actions.preferences { it.copy(theme = theme) } },
+            onBack = backToProfile,
+        )
+        SettingsPage.UPDATES -> return UpdatesScreen(update, actions, backToProfile)
+        SettingsPage.ABOUT -> return AboutScreen(info, actions, backToProfile)
+        SettingsPage.PROFILE -> Unit
+    }
     LazyColumn(
         Modifier.testTag("settings.list"),
+        state = listState,
         contentPadding = PaddingValues(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
@@ -86,32 +99,37 @@ fun SettingsScreen(
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (signedIn) {
-                    Surface(
-                        Modifier.fillMaxWidth(),
-                        MaterialTheme.shapes.extraLarge,
-                        color = colors.secondaryContainer,
+                Surface(
+                    Modifier.fillMaxWidth(),
+                    MaterialTheme.shapes.extraLarge,
+                    color = colors.secondaryContainer,
+                ) {
+                    Row(
+                        Modifier.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Row(
-                            Modifier.padding(18.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ProfileCompanion(Modifier.size(64.dp), animated = true)
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            ProfileAvatar(identity?.name, identity?.photoUrl, Modifier.size(56.dp))
-                            Column(
-                                Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    identity?.name?.ifBlank { "Your account" } ?: "Your account",
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text(
-                                    "Your Quanta profile",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.onSecondaryContainer,
-                                )
-                            }
+                            Text(
+                                if (signedIn)
+                                    identity?.name?.ifBlank { "Your account" } ?: "Your account"
+                                else "Hi, guest!",
+                                style = MaterialTheme.typography.titleLarge,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                if (signedIn) "Your Quanta profile"
+                                else "Sign in to sync your Cloud files across devices.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSecondaryContainer,
+                            )
+                        }
+                        if (signedIn)
                             FilledTonalIconButton(
                                 {
                                     name = identity?.name.orEmpty()
@@ -123,15 +141,15 @@ fun SettingsScreen(
                             ) {
                                 Icon(QuantaIcons.Edit, "Edit display name", Modifier.size(19.dp))
                             }
-                        }
                     }
-                } else {
+                }
+                if (!signedIn) {
                     Button(
                         actions.signIn,
                         modifier =
                             Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("profile.signIn"),
                         enabled = !authLoading,
-                        shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+                        shapes = ButtonDefaults.shapes(),
                     ) {
                         if (authLoading)
                             QuantaLoadingIndicator(
@@ -142,11 +160,6 @@ fun SettingsScreen(
                         Spacer(Modifier.size(10.dp))
                         Text(if (authLoading) "Signing in…" else "Sign in with Google")
                     }
-                    Text(
-                        "Sign in to sync your Cloud files across devices.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
                 }
                 authError?.let { NoticeCard(it, error = true) }
                 SettingsGroup {
@@ -171,134 +184,7 @@ fun SettingsScreen(
                 }
             }
         }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                SectionTitle("Appearance")
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    AppTheme.entries.forEachIndexed { index, theme ->
-                        val selected = preferences.theme == theme
-                        SegmentedButton(
-                            selected = selected,
-                            onClick = { actions.preferences { it.copy(theme = theme) } },
-                            shape = SegmentedButtonDefaults.itemShape(index, AppTheme.entries.size),
-                            modifier =
-                                Modifier.heightIn(min = 56.dp)
-                                    .testTag("settings.theme.${theme.name.lowercase()}"),
-                            colors =
-                                SegmentedButtonDefaults.colors(
-                                    activeContainerColor = colors.primaryContainer,
-                                    inactiveContainerColor = colors.surfaceContainerLow,
-                                    activeBorderColor = Color.Transparent,
-                                    inactiveBorderColor = Color.Transparent,
-                                ),
-                            icon = {
-                                Icon(
-                                    if (selected) QuantaIcons.Check
-                                    else
-                                        when (theme) {
-                                            AppTheme.SYSTEM -> QuantaIcons.System
-                                            AppTheme.LIGHT -> QuantaIcons.Sun
-                                            AppTheme.OLED -> QuantaIcons.Moon
-                                        },
-                                    null,
-                                    Modifier.size(18.dp),
-                                )
-                            },
-                        ) {
-                            Text(
-                                when (theme) {
-                                    AppTheme.SYSTEM -> "Device"
-                                    AppTheme.LIGHT -> "Light"
-                                    AppTheme.OLED -> "OLED"
-                                },
-                            )
-                        }
-                    }
-                }
-                Text(
-                    "Uses your wallpaper colours on Android 12 and later.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-        }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                SectionTitle("App updates")
-                SettingsGroup {
-                    Column(
-                        Modifier.fillMaxWidth()
-                            .animateContentSize(tween(LocalMotion.current))
-                            .background(colors.surfaceContainerLow)
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            update.release?.let { "Version ${it.version} available" }
-                                ?: "Quanta Share ${BuildConfig.VERSION_NAME}",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(
-                            update.message
-                                ?: "Checks for stable releases every 12 hours. Updates keep your files and settings.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                        if (update.release != null && !update.downloading && !update.ready)
-                            Button(
-                                actions.downloadUpdate,
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .heightIn(min = 52.dp)
-                                        .testTag("updates.download"),
-                                shapes = androidx.compose.material3.ButtonDefaults.shapes(),
-                            ) {
-                                Text(
-                                    "Download update · ${app.quantashare.android.util.FileRules.size(update.release.bytes)}",
-                                )
-                            }
-                        if (update.ready)
-                            Button(
-                                actions.installUpdate,
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .heightIn(min = 52.dp)
-                                        .testTag("updates.install"),
-                                shapes = androidx.compose.material3.ButtonDefaults.shapes(),
-                            ) {
-                                Text("Install update")
-                            }
-                        if (update.release?.notes?.isNotBlank() == true)
-                            Text(
-                                update.release.notes.take(1500),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        TextButton(
-                            actions.checkUpdate,
-                            enabled = !update.checking,
-                            modifier = Modifier.testTag("updates.check"),
-                            shapes = androidx.compose.material3.ButtonDefaults.shapes(),
-                        ) {
-                            if (update.checking) {
-                                QuantaLoadingIndicator(
-                                    Modifier.size(24.dp),
-                                    color = LocalContentColor.current,
-                                )
-                                Spacer(Modifier.size(8.dp))
-                            }
-                            Text(if (update.checking) "Checking GitHub…" else "Check for updates")
-                        }
-                        TextButton(
-                            actions.updateNotifications,
-                            shapes = androidx.compose.material3.ButtonDefaults.shapes(),
-                        ) {
-                            Text("Update notifications")
-                        }
-                    }
-                }
-            }
-        }
+        item { AppearanceLink { page = SettingsPage.APPEARANCE } }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 SectionTitle("Security")
@@ -341,37 +227,23 @@ fun SettingsScreen(
             }
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                SectionTitle("About & support")
-                SettingsGroup {
-                    SettingLink(
-                        "About Quanta Share",
-                        "App information and open-source licences.",
-                        QuantaIcons.Info,
-                        { info("about") },
-                    )
-                    Spacer(Modifier.size(2.dp))
-                    SettingLink(
-                        "Privacy & content policy",
-                        "How files, links, and local history work.",
-                        QuantaIcons.Shield,
-                        { info("privacy") },
-                    )
-                    Spacer(Modifier.size(2.dp))
-                    SettingLink(
-                        "Developer docs",
-                        "Quanta Share API documentation.",
-                        QuantaIcons.Code,
-                        { actions.docs("docs") },
-                    )
-                    Spacer(Modifier.size(2.dp))
-                    SettingLink(
-                        "Support & report misuse",
-                        "Get help or report a shared file.",
-                        QuantaIcons.Info,
-                        { actions.report(null) },
-                    )
-                }
+            SettingsGroup {
+                SettingLink(
+                    "App updates",
+                    update.release?.let { "Version ${it.version} available" }
+                        ?: "Installed version ${BuildConfig.VERSION_NAME}",
+                    QuantaIcons.Refresh,
+                    { page = SettingsPage.UPDATES },
+                    modifier = Modifier.testTag("settings.updates"),
+                )
+                Spacer(Modifier.size(2.dp))
+                SettingLink(
+                    "About & support",
+                    "App details, privacy, documentation and help",
+                    QuantaIcons.Info,
+                    { page = SettingsPage.ABOUT },
+                    modifier = Modifier.testTag("settings.about"),
+                )
             }
         }
         item {
@@ -383,19 +255,7 @@ fun SettingsScreen(
                     QuantaIcons.Delete,
                     reset,
                     enabled = canClear,
-                )
-            }
-        }
-        item {
-            Column(
-                Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Text(
-                    "Version ${BuildConfig.VERSION_NAME} · A project from Quanta Labs",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
+                    destructive = true,
                 )
             }
         }
@@ -406,7 +266,7 @@ fun SettingsScreen(
                     modifier =
                         Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("profile.signOut"),
                     enabled = !authLoading,
-                    shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+                    shapes = ButtonDefaults.shapes(),
                 ) {
                     Icon(QuantaIcons.SignOut, null, Modifier.size(19.dp))
                     Spacer(Modifier.size(9.dp))
@@ -443,7 +303,7 @@ fun SettingsScreen(
                         editName = false
                     },
                     enabled = name.isNotBlank(),
-                    shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+                    shapes = ButtonDefaults.shapes(),
                 ) {
                     Text("Save name")
                 }
@@ -451,7 +311,7 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(
                     { editName = false },
-                    shapes = androidx.compose.material3.ButtonDefaults.shapes(),
+                    shapes = ButtonDefaults.shapes(),
                 ) {
                     Text("Cancel")
                 }
@@ -460,7 +320,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         Modifier.fillMaxWidth(),
         MaterialTheme.shapes.extraLarge,
@@ -471,7 +331,7 @@ private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun SettingSwitch(
+internal fun SettingSwitch(
     title: String,
     description: String,
     icon: ImageVector,
@@ -521,50 +381,46 @@ private fun SettingSwitch(
 }
 
 @Composable
-private fun SettingLink(
+internal fun SettingLink(
     title: String,
     description: String,
     icon: ImageVector,
     click: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    destructive: Boolean = false,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val warning = destructive
+    val secondary = if (warning) colors.onErrorContainer else colors.onSurfaceVariant
     Card(
         onClick = click,
+        modifier = modifier,
         enabled = enabled,
         shape = RoundedCornerShape(4.dp),
         colors =
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            CardDefaults.cardColors(
+                containerColor = if (warning) colors.errorContainer else colors.surfaceContainerLow,
+                contentColor = if (warning) colors.onErrorContainer else colors.onSurface,
+            ),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 17.dp),
+            Modifier.fillMaxWidth().padding(17.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
             Surface(
                 shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.secondaryContainer,
+                color = if (warning) colors.error else colors.secondaryContainer,
             ) {
-                Icon(
-                    icon,
-                    null,
-                    Modifier.padding(10.dp).size(22.dp),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
+                Icon(icon, null, Modifier.padding(10.dp).size(22.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(description, style = MaterialTheme.typography.bodyMedium, color = secondary)
             }
-            Icon(
-                QuantaIcons.Chevron,
-                null,
-                Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (!destructive)
+                Icon(QuantaIcons.Chevron, null, Modifier.size(20.dp), tint = secondary)
         }
     }
 }
