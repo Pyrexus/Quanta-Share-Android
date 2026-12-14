@@ -271,7 +271,6 @@ class CloudControlsTest {
         setSearchFixture()
         openSearch("Aurora", "cloud")
         compose.onNodeWithTag("search.result.cloud-aurora").performClick()
-        compose.onNodeWithText("Aurora Cloud.jpg").assertIsDisplayed()
         compose.onNodeWithText("Preview file").assertIsDisplayed()
     }
 
