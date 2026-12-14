@@ -23,9 +23,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,7 +40,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +68,7 @@ fun SettingsScreen(
     update: UpdateState = UpdateState(),
 ) {
     val colors = MaterialTheme.colorScheme
+    val largeText = LocalDensity.current.fontScale > 1.2f
     val signedIn = identity?.firebaseUid != null
     var editName by rememberSaveable { mutableStateOf(false) }
     var name by
@@ -89,12 +91,17 @@ fun SettingsScreen(
         Modifier.testTag("settings.list"),
         state = listState,
         contentPadding = PaddingValues(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        verticalArrangement = Arrangement.spacedBy(if (largeText) 14.dp else 22.dp),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Eyebrow("ACCOUNT & SETTINGS", QuantaIcons.Profile)
-                Text("Profile", style = MaterialTheme.typography.headlineLarge)
+                Text(
+                    "Profile",
+                    style = MaterialTheme.typography.headlineLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         item {
@@ -102,14 +109,15 @@ fun SettingsScreen(
                 Surface(
                     Modifier.fillMaxWidth(),
                     MaterialTheme.shapes.extraLarge,
-                    color = colors.secondaryContainer,
+                    color = settingsCardColor(),
+                    contentColor = colors.onSurface,
                 ) {
                     Row(
                         Modifier.padding(horizontal = 18.dp, vertical = 15.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        ProfileCompanion(Modifier.size(64.dp), animated = true)
+                        ProfileCompanion(Modifier.size(if (largeText) 48.dp else 64.dp), animated = true)
                         Column(
                             Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -126,18 +134,17 @@ fun SettingsScreen(
                                 if (signedIn) "Your Quanta profile"
                                 else "Sign in to sync your Cloud files across devices.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSecondaryContainer,
+                                color = colors.onSurfaceVariant,
                             )
                         }
                         if (signedIn)
-                            FilledTonalIconButton(
+                            IconButton(
                                 {
                                     name = identity?.name.orEmpty()
                                     editName = true
                                 },
                                 modifier = Modifier.testTag("profile.editName"),
                                 enabled = !authLoading,
-                                shapes = IconButtonDefaults.shapes(),
                             ) {
                                 Icon(QuantaIcons.Edit, "Edit display name", Modifier.size(19.dp))
                             }
@@ -349,19 +356,14 @@ internal fun SettingSwitch(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.secondaryContainer,
-        ) {
-            Icon(
-                icon,
-                null,
-                Modifier.padding(10.dp).size(22.dp),
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-        }
+        Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 description,
                 style = MaterialTheme.typography.bodySmall,
@@ -409,14 +411,19 @@ internal fun SettingLink(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = if (warning) colors.error else colors.secondaryContainer,
-            ) {
-                Icon(icon, null, Modifier.padding(10.dp).size(22.dp))
-            }
+            Icon(
+                icon,
+                null,
+                Modifier.size(22.dp),
+                tint = if (warning) colors.onErrorContainer else colors.primary,
+            )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(description, style = MaterialTheme.typography.bodyMedium, color = secondary)
             }
             if (!destructive)
@@ -427,6 +434,5 @@ internal fun SettingLink(
 
 @Composable
 internal fun settingsCardColor() = with(MaterialTheme.colorScheme) {
-    if (app.quantashare.android.ui.theme.LocalOled.current) surfaceContainerLow
-    else androidx.compose.ui.graphics.lerp(surfaceContainer, primary, .045f)
+    lerp(surface, surfaceVariant, .22f)
 }

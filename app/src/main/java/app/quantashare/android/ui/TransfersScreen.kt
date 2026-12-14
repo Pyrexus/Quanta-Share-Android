@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -94,6 +95,8 @@ fun CompactTransfer(record: TransferRecord, onClick: () -> Unit) {
                 Text(
                     "${FileRules.size(record.size)} · ${record.statusLabel()}",
                     style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     color = colors.onSurfaceVariant,
                 )
             }
@@ -166,7 +169,12 @@ fun TransfersScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Transfer center", style = MaterialTheme.typography.headlineLarge)
+            Text(
+                "Transfer center",
+                style = if (LocalDensity.current.fontScale > 1.2f) MaterialTheme.typography.headlineMedium
+                    else MaterialTheme.typography.headlineLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
         if (records.isNotEmpty()) {
             item { SyncStatus(records, retrySync, syncing, syncError, signedIn, profileId) }
@@ -179,11 +187,17 @@ fun TransfersScreen(
                                 selected = direction == kind,
                                 onClick = { direction = kind },
                                 shape = SegmentedButtonDefaults.itemShape(index, kinds.size),
-                                label = { Text(when (kind) {
-                                    TransferKind.UPLOAD -> "Uploads"
-                                    TransferKind.DOWNLOAD -> "Downloads"
-                                    null -> "Both"
-                                }) },
+                                label = {
+                                    Text(
+                                        when (kind) {
+                                            TransferKind.UPLOAD -> "Uploads"
+                                            TransferKind.DOWNLOAD -> "Downloads"
+                                            null -> "Both"
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                             )
                         }
                     }
@@ -271,7 +285,10 @@ private fun SyncStatus(
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(if (attention > 0) QuantaIcons.Info else QuantaIcons.Transfers, null, Modifier.size(24.dp))
-                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
             val details = buildList {
                 if (attention > 0 && running > 0) add("$running active")

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -26,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -49,7 +50,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -58,8 +58,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.ui.theme.LocalAppearance
 import app.quantashare.android.ui.theme.LocalMotion
@@ -176,6 +178,8 @@ fun FileAction(
             Icon(icon, null, Modifier.size(24.dp))
             Text(
                 label,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.labelLarge,
                 textAlign = TextAlign.Center,
             )
@@ -193,11 +197,7 @@ fun FileViewMenu(view: String, change: (String) -> Unit) {
             else -> QuantaIcons.Grid
         }
     Box {
-        FilledTonalIconButton(
-            { expanded = true },
-            Modifier.testTag("files.view"),
-            shape = RoundedCornerShape(16.dp),
-        ) {
+        IconButton({ expanded = true }, Modifier.testTag("files.view")) {
             Icon(icon, "Change file view: $view", Modifier.size(22.dp))
         }
         DropdownMenu(
@@ -223,14 +223,7 @@ fun FileViewMenu(view: String, change: (String) -> Unit) {
                             if (view == mode)
                                 Icon(QuantaIcons.Check, "Selected", Modifier.size(20.dp))
                         },
-                        modifier =
-                            Modifier.padding(horizontal = 8.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    if (view == mode) MaterialTheme.colorScheme.secondaryContainer
-                                    else Color.Transparent,
-                                )
-                                .testTag("files.view.$mode"),
+                        modifier = Modifier.padding(horizontal = 8.dp).testTag("files.view.$mode"),
                     )
                 }
         }
@@ -250,28 +243,13 @@ fun FileBadge(name: String, mime: String, modifier: Modifier = Modifier, large: 
                 "Audio" -> QuantaIcons.Audio
                 else -> QuantaIcons.File
             }
-    val (background, foreground) =
-        when (kind) {
-            "Image" -> colors.primaryContainer to colors.onPrimaryContainer
-            "Video",
-            "Audio" -> colors.tertiaryContainer to colors.onTertiaryContainer
-            else -> colors.secondaryContainer to colors.onSecondaryContainer
-        }
-    Surface(
-        modifier.size(if (large) 80.dp else 52.dp),
-        shape =
-            RoundedCornerShape(
-                topStart = if (large) 28.dp else 18.dp,
-                topEnd = if (large) 28.dp else 18.dp,
-                bottomEnd = if (large) 14.dp else 8.dp,
-                bottomStart = if (large) 28.dp else 18.dp,
-            ),
-        color = background,
-        contentColor = foreground,
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(if (large) 36.dp else 25.dp))
-        }
+    val tint = when (kind) {
+        "Image" -> colors.primary
+        "Video", "Audio" -> colors.tertiary
+        else -> colors.secondary
+    }
+    Box(modifier.size(if (large) 80.dp else 44.dp), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(if (large) 36.dp else 25.dp), tint = tint)
     }
 }
 
@@ -285,6 +263,8 @@ fun Eyebrow(text: String, icon: ImageVector? = null) {
             Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
         Text(
             text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -299,10 +279,18 @@ fun SectionTitle(title: String, caption: String? = null, action: (@Composable ()
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(
+                title,
+                style = if (LocalDensity.current.fontScale > 1.2f) MaterialTheme.typography.titleMedium
+                    else MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (caption != null)
                 Text(
                     caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -328,18 +316,14 @@ fun EmptyState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(28.dp, 16.dp, 28.dp, 28.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-            ) {
-                Icon(
-                    icon,
-                    null,
-                    Modifier.padding(22.dp).size(36.dp),
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                )
-            }
-            Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+            Icon(icon, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.tertiary)
+            Text(
+                title,
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 description,
                 style = MaterialTheme.typography.bodyMedium,
@@ -431,7 +415,7 @@ fun FileSearchField(value: String, change: (String) -> Unit, modifier: Modifier 
         value,
         { change(it.take(220)) },
         modifier.fillMaxWidth(),
-        placeholder = { Text("Search files") },
+        placeholder = { Text("Search files", maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
         leadingIcon = { Icon(QuantaIcons.Search, null) },
         trailingIcon =
@@ -456,23 +440,41 @@ fun FileFilterRow(labels: List<String>, selected: String, select: (String) -> Un
         contentPadding = PaddingValues(horizontal = 2.dp),
     ) {
         items(labels) { label ->
-            FilterChip(
-                selected == label,
-                { select(label) },
-                label = { Text(label) },
-                shape = RoundedCornerShape(16.dp),
-                leadingIcon =
-                    if (selected == label) {
-                        { Icon(QuantaIcons.Check, null, Modifier.size(18.dp)) }
-                    } else null,
-                colors =
-                    FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                border = null,
-            )
+            QuantaFilterChip(selected == label, { select(label) }, label)
         }
     }
+}
+
+@Composable
+internal fun QuantaFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val colors = MaterialTheme.colorScheme
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        modifier = modifier.widthIn(max = 240.dp),
+        enabled = enabled,
+        shape = RoundedCornerShape(16.dp),
+        leadingIcon = if (selected) {
+            { Icon(QuantaIcons.Check, null, Modifier.size(18.dp)) }
+        } else null,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = Color.Transparent,
+            selectedContainerColor = Color.Transparent,
+            disabledSelectedContainerColor = Color.Transparent,
+            selectedLabelColor = colors.primary,
+            selectedLeadingIconColor = colors.primary,
+        ),
+        border = BorderStroke(
+            1.dp, if (selected) colors.primary else colors.outlineVariant,
+        ),
+    )
 }
 
 @Composable

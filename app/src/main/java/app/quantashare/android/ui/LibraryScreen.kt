@@ -28,9 +28,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -104,7 +104,10 @@ fun LibraryScreen(
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("This device", style = MaterialTheme.typography.headlineLarge)
+                Text(
+                    "This device", style = MaterialTheme.typography.headlineLarge,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     "${complete.size} saved file${if (complete.size == 1) "" else "s"}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -164,7 +167,7 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.Top,
                         ) {
                             FileBadge(record.name, record.mime)
-                            FilledTonalIconToggleButton(
+                            IconToggleButton(
                                 record.favorite,
                                 { favorite(record.id) },
                                 Modifier.size(48.dp),
@@ -238,7 +241,7 @@ fun LibraryScreen(
                                     color = colors.onSurfaceVariant,
                                 )
                         }
-                        FilledTonalIconToggleButton(record.favorite, { favorite(record.id) }) {
+                        IconToggleButton(record.favorite, { favorite(record.id) }) {
                             Icon(
                                 QuantaIcons.Star,
                                 if (record.favorite) "Unfavorite ${record.name}"
@@ -285,6 +288,8 @@ fun FileDetailsSheet(
             Text(
                 record.name,
                 style = MaterialTheme.typography.headlineSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.testTag("details.name"),
             )
@@ -471,7 +476,10 @@ fun QrShareCard(url: String, save: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text("Scan to open", style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "Scan to open", style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                     val image = bitmap
                     when {
                         failed -> NoticeCard("The QR code could not be created. Share the link instead.", error = true)

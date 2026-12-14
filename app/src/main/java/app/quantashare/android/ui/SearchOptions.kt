@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +40,10 @@ internal fun SearchFilterSheet(value: SearchFilters, apply: (SearchFilters) -> U
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Filters", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Filters", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
                 TextButton({ draft = SearchFilters() }, Modifier.testTag("search.reset")) { Text("Reset") }
             }
             Column(
@@ -77,8 +79,10 @@ private fun <T> Options(title: String, values: List<T>, value: T, label: (T) -> 
         Text(title, style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             values.forEach { option ->
-                FilterChip(option == value, { choose(option) }, { Text(label(option)) },
-                    modifier = Modifier.testTag("search.filter.$title.$option"))
+                QuantaFilterChip(
+                    option == value, { choose(option) }, label(option),
+                    modifier = Modifier.testTag("search.filter.$title.$option"),
+                )
             }
         }
     }
@@ -102,7 +106,10 @@ internal fun SearchFolderSheet(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Search folders", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Search folders", style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 "Include a folder and its subfolders from your device or a drive in Android’s file picker. Quanta Share reads file details without uploading the files.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -56,6 +57,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowHeightSizeClass
+import androidx.compose.material3.windowsizeclass.WindowSizeClass
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,7 +79,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.R
 import app.quantashare.android.data.AppState
@@ -83,7 +90,7 @@ import app.quantashare.android.data.TransferStatus
 import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.util.FileRules
 
-private enum class Tab(val label: String, val icon: ImageVector) {
+internal enum class Tab(val label: String, val icon: ImageVector) {
     HOME("Home", QuantaIcons.Home),
     TRANSFERS("Transfers", QuantaIcons.Transfers),
     LIBRARY("Cloud", QuantaIcons.Cloud),
@@ -144,211 +151,107 @@ fun QuantaApp(
                 it.kind == TransferKind.UPLOAD &&
                     it.status !in setOf(TransferStatus.COMPLETE, TransferStatus.CANCELLED)
         }
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        val wide = maxWidth >= 840.dp
-        Row(Modifier.fillMaxSize()) {
-            if (wide && !searchOpen)
-                NavigationRail(
-                    Modifier.fillMaxHeight(),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
-                    Spacer(Modifier.size(26.dp))
-                    Tab.entries
-                        .filter { it != Tab.SETTINGS }
-                        .forEach { item ->
-                            NavigationRailItem(
-                                tab == item,
-                                { tabName = item.name },
-                                icon = { Icon(item.icon, null) },
-                                label = { Text(item.label) },
-                                modifier =
-                                    Modifier.padding(vertical = 4.dp)
-                                        .testTag("nav.${item.name.lowercase()}"),
-                                colors =
-                                    NavigationRailItemDefaults.colors(
-                                        indicatorColor =
-                                            MaterialTheme.colorScheme.primary,
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                    ),
-                            )
-                        }
-                }
-            Scaffold(
-                Modifier.weight(1f),
-                containerColor = MaterialTheme.colorScheme.background,
-                topBar = {
-                    if (searchOpen) Spacer(Modifier.statusBarsPadding())
-                    else TopAppBar(
-                        title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(11.dp),
-                            ) {
-                                androidx.compose.foundation.Image(
-                                    painterResource(R.drawable.ic_quanta_mark),
-                                    null,
-                                    Modifier.size(32.dp),
-                                )
-                                Text(
-                                    "Quanta Share",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        },
-                        actions = {
-                            IconButton(
-                                {
-                                    searchQuery = ""
-                                    searchOpen = true
-                                },
-                                Modifier.size(48.dp).testTag("nav.search").semantics {
-                                    contentDescription = "Search files across Cloud, shares and this device"
-                                },
-                            ) {
-                                Icon(
-                                    QuantaIcons.Search, null,
-                                    Modifier.size(40.dp)
-                                        .background(MaterialTheme.colorScheme.surfaceContainer, CircleShape)
-                                        .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                        .padding(8.dp),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                            IconButton(
-                                { tabName = Tab.SETTINGS.name },
-                                Modifier.size(48.dp).testTag("nav.settings").semantics {
-                                    contentDescription = "Open profile and settings"
-                                },
-                            ) {
-                                if (ui.authSignedIn) {
-                                    ProfileAvatar(
-                                        state.cloudIdentity?.name,
-                                        state.cloudIdentity?.photoUrl,
-                                        Modifier.size(40.dp),
-                                    )
-                                } else {
-                                    ProfileCompanion(Modifier.size(40.dp), animated = false)
-                                }
-                            }
-                        },
-                        expandedHeight = 64.dp,
-                        colors =
-                            TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.background,
-                            ),
-                    )
+    QuantaScaffold(
+        tab, searchOpen, state, ui,
+        onSelect = { tabName = it.name },
+        onSearch = {
+            searchQuery = ""
+            searchOpen = true
+        },
+    ) {
+        if (historyError != null)
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Text(
+                    "Local history needs attention",
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                NoticeCard(historyError, error = true)
+                TextButton({ confirm = "reset" }) { Text("Reset local history") }
+            }
+        else if (searchOpen)
+            SearchScreen(
+                state = state,
+                ui = ui,
+                initialQuery = searchQuery,
+                onQueryChange = { searchQuery = it },
+                onBack = { searchOpen = false },
+                actions = actions,
+                openRecord = details,
+            )
+        else
+            AnimatedContent(
+                tab,
+                transitionSpec = {
+                    val direction =
+                        if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                    (fadeIn(tween(duration)) +
+                            slideInHorizontally(tween(duration)) {
+                                direction * it / 16
+                            } +
+                            scaleIn(tween(duration), initialScale = 0.98f))
+                        .togetherWith(
+                            fadeOut(tween(duration / 2)) +
+                                slideOutHorizontally(tween(duration)) {
+                                    -direction * it / 16
+                                } +
+                                scaleOut(tween(duration), targetScale = 0.98f),
+                        )
                 },
-                bottomBar = {
-                    if (!wide && !searchOpen) {
-                        NavigationPill(tab, state.records.count { it.status.pending }) { tabName = it.name }
-                    }
-                },
-            ) { padding ->
-                Box(
-                    Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    Box(
-                        Modifier.widthIn(max = 1024.dp)
-                            .fillMaxSize()
-                            .padding(horizontal = if (wide) 28.dp else 20.dp, vertical = 10.dp),
-                    ) {
-                        if (historyError != null)
-                            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                                Text(
-                                    "Local history needs attention",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                )
-                                NoticeCard(historyError, error = true)
-                                TextButton({ confirm = "reset" }) { Text("Reset local history") }
-                            }
-                        else if (searchOpen)
-                            SearchScreen(
-                                state = state,
-                                ui = ui,
-                                initialQuery = searchQuery,
-                                onQueryChange = { searchQuery = it },
-                                onBack = { searchOpen = false },
-                                actions = actions,
-                                openRecord = details,
-                            )
-                        else
-                            AnimatedContent(
-                                tab,
-                                transitionSpec = {
-                                    val direction =
-                                        if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                                    (fadeIn(tween(duration)) +
-                                            slideInHorizontally(tween(duration)) {
-                                                direction * it / 16
-                                            } +
-                                            scaleIn(tween(duration), initialScale = 0.98f))
-                                        .togetherWith(
-                                            fadeOut(tween(duration / 2)) +
-                                                slideOutHorizontally(tween(duration)) {
-                                                    -direction * it / 16
-                                                } +
-                                                scaleOut(tween(duration), targetScale = 0.98f),
-                                        )
-                                },
-                                label = "Navigation",
-                            ) { page ->
-                                when (page) {
-                                    Tab.HOME ->
-                                        HomeScreen(
-                                            state.records,
-                                            ui.service,
-                                            actions.chooseFiles,
-                                            { actions.openReceive("") },
-                                            { tabName = Tab.TRANSFERS.name },
-                                            { tabName = Tab.LIBRARY.name },
-                                            details,
-                                            actions.refreshService,
-                                        )
-                                    Tab.TRANSFERS ->
-                                        TransfersScreen(
-                                            state.records,
-                                            actions.pause,
-                                            actions.resume,
-                                            cancel,
-                                            details,
-                                            actions.saveElsewhere,
-                                            remove,
-                                            actions.chooseFiles,
-                                            retrySync = actions.retrySync,
-                                            syncing = ui.cloudLoading,
-                                            syncError = ui.cloudError,
-                                            signedIn = ui.authSignedIn,
-                                            profileId = state.cloudIdentity?.id,
-                                        )
-                                    Tab.LIBRARY ->
-                                        CloudScreen(
-                                            state,
-                                            ui,
-                                            actions,
-                                            details,
-                                        )
-                                    Tab.SETTINGS ->
-                                        SettingsScreen(
-                                            state.preferences,
-                                            actions,
-                                            canLock,
-                                            canClear,
-                                            { info = it },
-                                            { confirm = "reset" },
-                                            state.cloudIdentity,
-                                            ui.authLoading,
-                                            ui.authError,
-                                            ui.update,
-                                        )
-                                }
-                            }
-                    }
+                label = "Navigation",
+            ) { page ->
+                when (page) {
+                    Tab.HOME ->
+                        HomeScreen(
+                            state.records,
+                            ui.service,
+                            actions.chooseFiles,
+                            { actions.openReceive("") },
+                            { tabName = Tab.TRANSFERS.name },
+                            { tabName = Tab.LIBRARY.name },
+                            details,
+                            actions.refreshService,
+                        )
+                    Tab.TRANSFERS ->
+                        TransfersScreen(
+                            state.records,
+                            actions.pause,
+                            actions.resume,
+                            cancel,
+                            details,
+                            actions.saveElsewhere,
+                            remove,
+                            actions.chooseFiles,
+                            retrySync = actions.retrySync,
+                            syncing = ui.cloudLoading,
+                            syncError = ui.cloudError,
+                            signedIn = ui.authSignedIn,
+                            profileId = state.cloudIdentity?.id,
+                        )
+                    Tab.LIBRARY ->
+                        CloudScreen(
+                            state,
+                            ui,
+                            actions,
+                            details,
+                        )
+                    Tab.SETTINGS ->
+                        SettingsScreen(
+                            state.preferences,
+                            actions,
+                            canLock,
+                            canClear,
+                            { info = it },
+                            { confirm = "reset" },
+                            state.cloudIdentity,
+                            ui.authLoading,
+                            ui.authError,
+                            ui.update,
+                        )
                 }
             }
-        }
     }
     if (ui.receive.open) ReceiveSheet(ui.receive, actions)
     if (ui.incomingFiles.isNotEmpty() && ui.duplicateUpload == null)
@@ -508,6 +411,186 @@ fun QuantaApp(
             },
             dismissButton = { TextButton({ confirm = null }) { Text("Keep it") } },
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun LockScreen(error: String?, canLock: Boolean, unlock: () -> Unit, setup: () -> Unit) {
+    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Icon(QuantaIcons.Lock, null, Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(
+                "Quanta Share is locked",
+                style = MaterialTheme.typography.headlineLarge,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "Unlock to see your files and saved links.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            if (error != null) {
+                Text(
+                    error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Button(
+                unlock,
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("lock.unlock"),
+                shapes = ButtonDefaults.shapes(),
+            ) { Text("Unlock Quanta Share") }
+            if (!canLock) TextButton(setup) { Text("Set up a device screen lock") }
+        }
+    }
+}
+
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+    ExperimentalMaterial3WindowSizeClassApi::class,
+)
+@Composable
+internal fun QuantaScaffold(
+    tab: Tab,
+    searchOpen: Boolean,
+    state: AppState,
+    ui: TransientState,
+    onSelect: (Tab) -> Unit = {},
+    onSearch: () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val window = WindowSizeClass.calculateFromSize(DpSize(maxWidth, maxHeight))
+        val short = window.heightSizeClass == WindowHeightSizeClass.Compact
+        val verticalPadding = (maxHeight * .012f).coerceIn(4.dp, 10.dp)
+        val smallTitle = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.2f
+        val rail = window.widthSizeClass == WindowWidthSizeClass.Expanded ||
+            (short && window.widthSizeClass == WindowWidthSizeClass.Medium)
+        val gutter = when (window.widthSizeClass) {
+            WindowWidthSizeClass.Compact -> (maxWidth * .05f).coerceIn(12.dp, 20.dp)
+            WindowWidthSizeClass.Medium -> 24.dp
+            else -> 28.dp
+        }
+        Row(Modifier.fillMaxSize()) {
+            if (rail && !searchOpen)
+                NavigationRail(
+                    Modifier.fillMaxHeight().verticalScroll(rememberScrollState()),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    if (!short) Spacer(Modifier.size(26.dp))
+                    Tab.entries
+                        .filter { it != Tab.SETTINGS }
+                        .forEach { item ->
+                            NavigationRailItem(
+                                tab == item,
+                                { onSelect(item) },
+                                icon = { Icon(item.icon, null) },
+                                label = { Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier =
+                                    Modifier.padding(vertical = 4.dp)
+                                        .testTag("nav.${item.name.lowercase()}"),
+                                colors =
+                                    NavigationRailItemDefaults.colors(
+                                        indicatorColor =
+                                            MaterialTheme.colorScheme.primary,
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                            )
+                        }
+                }
+            Scaffold(
+                Modifier.weight(1f),
+                containerColor = MaterialTheme.colorScheme.background,
+                topBar = {
+                    if (searchOpen) Spacer(Modifier.statusBarsPadding())
+                    else TopAppBar(
+                        title = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(11.dp),
+                            ) {
+                                androidx.compose.foundation.Image(
+                                    painterResource(R.drawable.ic_quanta_mark),
+                                    null,
+                                    Modifier.size(32.dp),
+                                )
+                                Text(
+                                    "Quanta Share",
+                                    style = if (smallTitle)
+                                        MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        },
+                        actions = {
+                            IconButton(
+                                onSearch,
+                                Modifier.size(48.dp).testTag("nav.search").semantics {
+                                    contentDescription = "Search files across Cloud, shares and this device"
+                                },
+                            ) {
+                                Icon(
+                                    QuantaIcons.Search, null,
+                                    Modifier.size(24.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            IconButton(
+                                { onSelect(Tab.SETTINGS) },
+                                Modifier.size(48.dp).testTag("nav.settings").semantics {
+                                    contentDescription = "Open profile and settings"
+                                },
+                            ) {
+                                if (ui.authSignedIn) {
+                                    ProfileAvatar(
+                                        state.cloudIdentity?.name,
+                                        state.cloudIdentity?.photoUrl,
+                                        Modifier.size(40.dp),
+                                    )
+                                } else {
+                                    ProfileCompanion(Modifier.size(40.dp), animated = false)
+                                }
+                            }
+                        },
+                        expandedHeight = if (short) 52.dp else 64.dp,
+                        colors =
+                            TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.background,
+                            ),
+                    )
+                },
+                bottomBar = {
+                    if (!rail && !searchOpen) {
+                        NavigationPill(tab, state.records.count { it.status.pending }, onSelect)
+                    }
+                },
+            ) { padding ->
+                Box(
+                    Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Box(
+                        Modifier.widthIn(max = if (rail) 1024.dp else 760.dp)
+                            .fillMaxSize()
+                            .padding(horizontal = gutter, vertical = verticalPadding),
+                    ) {
+                        content()
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -24,6 +24,7 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,9 +38,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -64,10 +64,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.quantashare.android.QuantaApplication
@@ -77,6 +82,12 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+@Composable
+private fun Modifier.previewHeight(maxHeight: Dp): Modifier {
+    val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+    return height((windowHeight * .45f).coerceIn(120.dp, maxHeight))
+}
 
 /** Native, inline previews use only the trusted Quanta origin or a user-selected content URI. */
 @Composable
@@ -89,6 +100,10 @@ fun MediaPreview(
     thumbnail: Boolean = false,
     cloudFileId: String? = null,
 ) {
+    if (LocalInspectionMode.current) {
+        FileBadge(name, mime, large = !thumbnail)
+        return
+    }
     val context = LocalContext.current
     val graph = (context.applicationContext as QuantaApplication).graph
     val privateAccess by
@@ -144,8 +159,7 @@ fun MediaPreview(
         Box(
             Modifier.fillMaxWidth()
                 .then(if (thumbnail) Modifier.fillMaxSize() else Modifier.height(120.dp))
-                .clip(MaterialTheme.shapes.extraLarge)
-                .background(MaterialTheme.colorScheme.surfaceContainer),
+                .clip(MaterialTheme.shapes.extraLarge),
             contentAlignment = Alignment.Center,
         ) {
             if (!source.first || !privateAccess.first) QuantaLoadingIndicator(Modifier.size(40.dp))
@@ -275,22 +289,18 @@ private fun MediaPreviewContent(
             }
             Box(
                 Modifier.fillMaxWidth()
-                    .then(if (thumbnail) Modifier.fillMaxSize() else Modifier.height(300.dp))
+                    .then(if (thumbnail) Modifier.fillMaxSize() else Modifier.previewHeight(300.dp))
                     .clip(
                         if (thumbnail) RoundedCornerShape(0.dp)
                         else MaterialTheme.shapes.extraLarge,
-                    )
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 bitmap?.let {
                     Image(
                         it.asImageBitmap(),
                         "Preview of $name",
-                        Modifier.fillMaxWidth()
-                            .then(
-                                if (thumbnail) Modifier.fillMaxSize() else Modifier.height(300.dp),
-                            )
+                        Modifier.fillMaxSize()
                             .then(if (thumbnail) Modifier else Modifier.transformable(transform))
                             .graphicsLayer {
                                 scaleX = zoom
@@ -366,12 +376,12 @@ private fun MediaPreviewContent(
             ) {
                 Column {
                     Box(
-                        Modifier.fillMaxWidth().height(280.dp).background(Color.Black).semantics {
+                        Modifier.fillMaxWidth().previewHeight(280.dp).background(Color.Black).semantics {
                             contentDescription = "Video preview of $name"
                         },
                         contentAlignment = Alignment.Center,
                     ) {
-                        AndroidView({ player }, Modifier.fillMaxWidth().height(280.dp))
+                        AndroidView({ player }, Modifier.fillMaxSize())
                         if (!ready && !failed) QuantaLoadingIndicator(Modifier.size(40.dp))
                         if (failed)
                             Text(
@@ -415,7 +425,7 @@ private fun MediaPreviewContent(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            FilledTonalIconButton(
+                            IconButton(
                                 onClick = {
                                     if (failed) {
                                         failed = false
@@ -434,7 +444,6 @@ private fun MediaPreviewContent(
                                         playing = true
                                     }
                                 },
-                                shapes = IconButtonDefaults.shapes(),
                                 modifier = Modifier.size(56.dp),
                                 enabled = ready || failed,
                             ) {
@@ -567,7 +576,10 @@ private fun MediaPreviewContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 FileBadge(name, mime, large = true)
-                Text(name, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    name, style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     "${FileRules.kind(name, mime)} · ${FileRules.size(size)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -629,7 +641,7 @@ private fun AnimatedImagePreview(
     }
     Box(
         Modifier.fillMaxWidth()
-            .height(300.dp)
+            .previewHeight(300.dp)
             .clip(MaterialTheme.shapes.extraLarge)
             .background(MaterialTheme.colorScheme.surfaceContainer),
         contentAlignment = Alignment.Center,
@@ -637,7 +649,7 @@ private fun AnimatedImagePreview(
         drawable?.let { image ->
             AndroidView(
                 { ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
-                Modifier.fillMaxWidth().height(300.dp),
+                Modifier.fillMaxSize(),
                 update = { it.setImageDrawable(image) },
             )
         }
@@ -677,7 +689,7 @@ private fun TextPreview(
         }
     Box(
         Modifier.fillMaxWidth()
-            .height(280.dp)
+            .previewHeight(280.dp)
             .clip(MaterialTheme.shapes.extraLarge)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .padding(18.dp),
@@ -814,7 +826,7 @@ private fun PdfPreview(
     ) {
         Box(
             Modifier.fillMaxWidth()
-                .height(380.dp)
+                .previewHeight(380.dp)
                 .clip(MaterialTheme.shapes.extraLarge)
                 .background(MaterialTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center,
@@ -823,7 +835,7 @@ private fun PdfPreview(
                 Image(
                     it.asImageBitmap(),
                     "PDF page ${page + 1}",
-                    Modifier.fillMaxWidth().height(380.dp),
+                    Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit,
                 )
             }
@@ -840,6 +852,7 @@ private fun PdfPreview(
             ) {
                 FilledTonalButton(
                     { page-- },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     enabled = page > 0,
                     shapes = ButtonDefaults.shapes(),
                 ) {
@@ -848,6 +861,7 @@ private fun PdfPreview(
                 Text("${page + 1} / $pages", style = MaterialTheme.typography.labelMedium)
                 FilledTonalButton(
                     { page++ },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     enabled = page + 1 < pages,
                     shapes = ButtonDefaults.shapes(),
                 ) {

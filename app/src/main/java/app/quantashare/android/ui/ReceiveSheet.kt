@@ -13,10 +13,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -32,11 +32,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -58,6 +55,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.BuildConfig
 import app.quantashare.android.data.Preferences
@@ -192,7 +190,10 @@ fun ReceiveSheet(state: ReceiveState, actions: AppActions) {
                     ) {
                         FileBadge(file.name, file.mime)
                         Column(Modifier.weight(1f)) {
-                            Text(file.name, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                file.name, style = MaterialTheme.typography.titleMedium,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            )
                             Text(
                                 "${FileRules.size(file.size)} · ${FileRules.kind(file.name, file.mime)}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -266,7 +267,7 @@ fun ReceiveSheet(state: ReceiveState, actions: AppActions) {
 
 @Composable
 private fun IconButtonPaste(paste: () -> Unit) {
-    FilledTonalIconButton(paste, shapes = IconButtonDefaults.shapes()) {
+    IconButton(paste) {
         Icon(QuantaIcons.Copy, "Paste a link from clipboard")
     }
 }
@@ -328,6 +329,7 @@ fun IncomingFilesSheet(
                                     file.name,
                                     style = MaterialTheme.typography.titleSmall,
                                     maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     "${FileRules.size(file.size)} · Tap to preview",
@@ -402,28 +404,14 @@ fun IncomingFilesSheet(
                                 2592000L to "30 days",
                             )
                             .forEach { (seconds, label) ->
-                                val selected = preferences.shareExpiresIn == seconds
-                                FilterChip(
-                                    selected = selected,
+                                QuantaFilterChip(
+                                    selected = preferences.shareExpiresIn == seconds,
                                     onClick = {
                                         actions.preferences { it.copy(shareExpiresIn = seconds) }
                                     },
-                                    label = { Text(label) },
+                                    label = label,
                                     enabled = !submitting,
                                     modifier = Modifier.heightIn(min = 48.dp),
-                                    shape = MaterialTheme.shapes.large,
-                                    border = null,
-                                    colors =
-                                        FilterChipDefaults.filterChipColors(
-                                            containerColor =
-                                                MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            selectedContainerColor =
-                                                MaterialTheme.colorScheme.primaryContainer,
-                                        ),
-                                    leadingIcon =
-                                        if (selected) {
-                                            { Icon(QuantaIcons.Check, null, Modifier.size(18.dp)) }
-                                        } else null,
                                 )
                             }
                     }
@@ -493,7 +481,10 @@ private fun UploadOption(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    title, style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     detail,
                     style = MaterialTheme.typography.bodySmall,
@@ -519,7 +510,10 @@ fun CollectionViewer(collection: SharedCollection, actions: AppActions) {
     val pager = rememberPagerState(pageCount = { collection.files.size })
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(collection.name, style = MaterialTheme.typography.headlineSmall)
+        Text(
+            collection.name, style = MaterialTheme.typography.headlineSmall,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
         collection.sender_name?.let {
             Text(
                 "Shared by $it",
@@ -527,7 +521,7 @@ fun CollectionViewer(collection: SharedCollection, actions: AppActions) {
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        HorizontalPager(pager, Modifier.fillMaxWidth().height(530.dp), pageSpacing = 16.dp) { index
+        HorizontalPager(pager, Modifier.fillMaxWidth().heightIn(max = 530.dp), pageSpacing = 16.dp) { index
             ->
             val file = collection.files[index]
             Surface(
@@ -539,7 +533,10 @@ fun CollectionViewer(collection: SharedCollection, actions: AppActions) {
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(file.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                    Text(
+                        file.name, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
                     if (!file.share.one_time)
                         MediaPreview(file.name, file.mime, file.size, file.share.token)
                     else
@@ -594,6 +591,7 @@ fun CollectionViewer(collection: SharedCollection, actions: AppActions) {
                         }
                     },
                     enabled = pager.currentPage > 0,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     shapes = ButtonDefaults.shapes(),
                 ) {
                     Text("Previous")
@@ -612,6 +610,7 @@ fun CollectionViewer(collection: SharedCollection, actions: AppActions) {
                         }
                     },
                     enabled = pager.currentPage + 1 < collection.files.size,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     shapes = ButtonDefaults.shapes(),
                 ) {
                     Text("Next")
@@ -631,19 +630,12 @@ private fun ShareSheetHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.primaryContainer,
-        ) {
-            Icon(
-                icon,
-                null,
-                Modifier.padding(14.dp).size(28.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-        }
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-        FilledTonalIconButton(dismiss, shapes = IconButtonDefaults.shapes()) {
+        Icon(icon, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(
+            title, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        IconButton(dismiss) {
             Icon(QuantaIcons.Close, "Close", Modifier.size(22.dp))
         }
     }
