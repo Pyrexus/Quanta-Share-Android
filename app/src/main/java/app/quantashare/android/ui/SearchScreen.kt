@@ -1,8 +1,6 @@
 package app.quantashare.android.ui
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -32,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +41,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.quantashare.android.data.AppState
 import app.quantashare.android.data.TransferStatus
 import app.quantashare.android.network.CloudFile
@@ -53,7 +51,7 @@ import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -69,17 +67,19 @@ internal fun SearchScreen(
     val context = LocalContext.current.applicationContext
     val inspecting = LocalInspectionMode.current
     val focus = LocalFocusManager.current
-    val scope = rememberCoroutineScope()
     var source by rememberSaveable { mutableStateOf(SearchScope.ALL) }
     var filters by remember { mutableStateOf(SearchFilters()) }
     var filtering by remember { mutableStateOf(false) }
-    var managing by remember { mutableStateOf(false) }
-    var activeFolder by remember { mutableStateOf<SearchFolder?>(null) }
-    var grantError by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
-    var grantsChanged by remember { mutableIntStateOf(0) }
-    var documents by remember(grantsChanged) { mutableStateOf(DocumentSearchResult()) }
-    var reading by remember { mutableStateOf(false) }
+    var mediaRevision by remember { mutableIntStateOf(0) }
+    val requestAccess = actions.requestMediaAccess
+    if (!inspecting && requestAccess != null) {
+        // A different set of selected photos may still have the same permission flags.
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mediaRevision++ }
+    }
+    val access = remember(mediaRevision, reload) {
+        if (inspecting || requestAccess == null) MediaAccess() else context.mediaAccess()
+    }
     var selected by remember(ui.authSignedIn, state.cloudIdentity?.id) { mutableStateOf<CloudFile?>(null) }
     var remote by remember(ui.authSignedIn, state.cloudIdentity?.id) { mutableStateOf<CloudSearchResult?>(null) }
     var syncing by remember { mutableStateOf(false) }
@@ -88,39 +88,12 @@ internal fun SearchScreen(
     val includeDevice = source == SearchScope.DEVICE || source == SearchScope.ALL
     val hasQuery = initialQuery.isNotBlank() || filters.count > 0 || source != SearchScope.ALL
 
-    fun changeFolder(uri: Uri, add: Boolean) {
-        scope.launch {
-            try {
-                context.contentResolver.searchFolderGrant(uri, add)
-                grantError = null
-                activeFolder = null
-                if (add) source = SearchScope.ALL
-                grantsChanged++
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                grantError = if (add) "Could not keep access to that folder. Choose a different location."
-                    else "Could not remove access. Refresh and try again."
-            }
-        }
-    }
-    val picker = if (inspecting) null else {
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-            if (uri != null) changeFolder(uri, true)
-        }
-    }
-    LaunchedEffect(grantsChanged, reload) {
-        if (inspecting) return@LaunchedEffect
-        reading = true
-        try {
-            documents = context.searchDocuments()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            documents = DocumentSearchResult(partial = true)
-        } finally {
-            reading = false
-        }
+    val mediaQuery = initialQuery.trim().takeIf { includeDevice && hasQuery && access.any }
+    var media by remember(mediaQuery, mediaRevision, reload) { mutableStateOf<DeviceMediaResult?>(null) }
+    LaunchedEffect(mediaQuery, mediaRevision, reload) {
+        if (mediaQuery == null) return@LaunchedEffect
+        if (mediaQuery.isNotEmpty()) delay(200)
+        media = context.searchDeviceMedia(mediaQuery, access)
     }
     // Fetch once, independently of the typed query, and after Cloud edits or an explicit retry.
     LaunchedEffect(ui.authSignedIn, state.cloudIdentity?.id, ui.cloudLoading, reload) {
@@ -152,27 +125,24 @@ internal fun SearchScreen(
         completed.flatMap { listOfNotNull(it.localUri, it.destinationUri) }.toHashSet()
     }
     val profile = state.cloudIdentity?.name
-    var matches by remember(ui.authSignedIn, state.cloudIdentity?.id, grantsChanged) {
+    var matches by remember(ui.authSignedIn, state.cloudIdentity?.id, mediaRevision, initialQuery, source, filters) {
         mutableStateOf(emptyList<SearchItem>())
     }
     var matching by remember { mutableStateOf(false) }
     LaunchedEffect(
-        ui.authSignedIn, state.cloudIdentity?.id, grantsChanged, cloud, records, tracked, documents,
-        profile, initialQuery, source, filters, activeFolder,
+        ui.authSignedIn, state.cloudIdentity?.id, mediaRevision, cloud, records, tracked, media,
+        profile, initialQuery, source, filters,
     ) {
         val current = source
         val options = filters
-        val folder = activeFolder?.uri
-        val files = documents.files
+        val files = media?.files.orEmpty()
         fun findMatches(): List<SearchItem> {
             val rows = buildList<SearchItem> {
                 if (includeCloud) addAll(cloud.items(profile))
                 if (current != SearchScope.CLOUD) addAll(records)
-                if (includeDevice) files.filterTo(this) {
-                    folder != null || it.document !in tracked && it.id !in tracked
-                }
+                if (includeDevice) files.filterTo(this) { it.document !in tracked }
             }
-            return rows.matching(initialQuery, current, options, folder)
+            return rows.matching(initialQuery, current, options)
         }
         matching = true
         try {
@@ -185,7 +155,7 @@ internal fun SearchScreen(
             matching = false
         }
     }
-    val loading = matching || includeCloud && (syncing || ui.cloudLoading) || includeDevice && reading
+    val loading = matching || includeCloud && (syncing || ui.cloudLoading) || mediaQuery != null && media == null
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -197,10 +167,7 @@ internal fun SearchScreen(
                     else MaterialTheme.typography.titleLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            IconButton({ focus.clearFocus(); managing = true }, Modifier.testTag("search.folders")) {
-                Icon(QuantaIcons.Folder, "Search folders")
-            }
-            IconButton({ reload++; grantError = null }, Modifier.testTag("search.refresh")) {
+            IconButton({ reload++ }, Modifier.testTag("search.refresh")) {
                 Icon(QuantaIcons.Refresh, "Refresh search")
             }
         }
@@ -228,24 +195,17 @@ internal fun SearchScreen(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(SearchScope.entries) { option ->
                 QuantaFilterChip(
-                    selected = source == option && activeFolder == null,
-                    onClick = { source = option; activeFolder = null },
+                    selected = source == option,
+                    onClick = { source = option },
                     label = option.title,
                     modifier = Modifier.testTag("search.scope." + option.name.lowercase()),
                 )
             }
-            items(documents.folders, key = { it.uri }) { folder ->
-                QuantaFilterChip(
-                    selected = activeFolder == folder,
-                    onClick = { source = SearchScope.DEVICE; activeFolder = folder },
-                    label = folder.name,
-                )
-            }
         }
-        if (filters.count != 0 || activeFolder != null) {
+        if (filters.count != 0) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    listOfNotNull(activeFolder?.name, filters.type.kind,
+                    listOfNotNull(filters.type.kind,
                         filters.date.takeIf { it != SearchDate.ANY }?.title,
                         filters.size.takeIf { it != SearchSize.ANY }?.title,
                         filters.owner.takeIf { it != SearchOwner.ANY }?.title,
@@ -253,7 +213,7 @@ internal fun SearchScreen(
                     Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = colors.primary,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                TextButton({ filters = SearchFilters(); activeFolder = null; source = SearchScope.ALL }) { Text("Clear filters") }
+                TextButton({ filters = SearchFilters(); source = SearchScope.ALL }) { Text("Clear filters") }
             }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -263,12 +223,23 @@ internal fun SearchScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val issue = when {
-                grantError != null -> grantError
                 includeCloud && (cloudFailed || cloud.partial) -> "Some Cloud folders could not be searched. Check your connection and refresh."
-                includeDevice && documents.partial -> "Some files are unavailable. Refresh or reconnect the folder."
+                includeDevice && media?.partial == true -> "Some device media could not be searched. Try refreshing."
                 else -> null
             }
             if (issue != null) item { Text(issue, color = colors.error, style = MaterialTheme.typography.bodySmall) }
+            if (includeDevice && requestAccess != null && !access.full) item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (access.any) "Search includes only the media you’ve allowed."
+                        else "Allow access to search photos, videos and audio on this device.",
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    )
+                    TextButton({ focus.clearFocus(); requestAccess(false) }, Modifier.testTag("search.mediaAccess")) {
+                        Text(if (access.any) "Manage access" else "Allow access")
+                    }
+                }
+            }
             when {
                 source == SearchScope.CLOUD && !ui.authSignedIn -> item {
                     EmptyState("Connect Quanta Cloud", "Sign in from Profile to search your Cloud.", QuantaIcons.Cloud)
@@ -276,11 +247,9 @@ internal fun SearchScreen(
                 !hasQuery -> item {
                     EmptyState(
                         "Find your files",
-                        "Search Cloud folders, sent and received shares, and files you’ve allowed on this device. You can also filter without typing.",
+                        "Search Cloud, shared files and device media by name, or use filters without typing.",
                         QuantaIcons.Search,
-                    ) {
-                        FilledTonalButton({ managing = true }) { Text("Manage search folders") }
-                    }
+                    )
                 }
                 matches.isEmpty() && !loading -> item {
                     EmptyState("No files found", "Try another file name or adjust your filters.", QuantaIcons.Search)
@@ -307,18 +276,6 @@ internal fun SearchScreen(
         }
     }
     if (filtering) SearchFilterSheet(filters, { filters = it; filtering = false }, { filtering = false })
-    if (managing) SearchFolderSheet(
-        documents.folders,
-        choose = {
-            managing = false
-            try { picker?.launch(null) } catch (_: android.content.ActivityNotFoundException) {
-                grantError = "Your device does not have a folder picker."
-            }
-        },
-        select = { source = SearchScope.DEVICE; activeFolder = it; managing = false },
-        forget = { changeFolder(Uri.parse(it.uri), false); managing = false },
-        dismiss = { managing = false },
-    )
     selected?.let { CloudDetailsSheet(it, { selected = null }, actions, cloud.folders) }
 }
 

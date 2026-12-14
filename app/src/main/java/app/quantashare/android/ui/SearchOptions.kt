@@ -10,8 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -53,7 +51,7 @@ internal fun SearchFilterSheet(value: SearchFilters, apply: (SearchFilters) -> U
                 Options("File type", SearchType.entries, draft.type, { it.title }) { draft = draft.copy(type = it) }
                 Options("Date", SearchDate.entries, draft.date, { it.title }) { draft = draft.copy(date = it) }
                 Text(
-                    "Uses the date added to Cloud, transferred, or last modified in a folder.",
+                    "Uses the date added to Cloud, transferred, or last modified on this device.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Options("Size", SearchSize.entries, draft.size, { it.title }) { draft = draft.copy(size = it) }
@@ -83,54 +81,6 @@ private fun <T> Options(title: String, values: List<T>, value: T, label: (T) -> 
                     option == value, { choose(option) }, label(option),
                     modifier = Modifier.testTag("search.filter.$title.$option"),
                 )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun SearchFolderSheet(
-    folders: List<SearchFolder>,
-    choose: () -> Unit,
-    select: (SearchFolder) -> Unit,
-    forget: (SearchFolder) -> Unit,
-    dismiss: () -> Unit,
-) {
-    ModalBottomSheet(
-        onDismissRequest = dismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                "Search folders", style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                "Include a folder and its subfolders from your device or a drive in Android’s file picker. Quanta Share reads file details without uploading the files.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Button(choose, Modifier.fillMaxWidth().testTag("search.addFolder")) {
-                Icon(QuantaIcons.Folder, null)
-                Text("Add folder", Modifier.padding(start = 8.dp))
-            }
-            if (folders.isNotEmpty()) {
-                Text("Tap a folder to search only there. Removing it stops folder access and keeps your files.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                folders.forEach { folder ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton({ select(folder) }, Modifier.weight(1f)) {
-                            Text(folder.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        IconButton({ forget(folder) }) {
-                            Icon(QuantaIcons.Close, "Remove " + folder.name + " from search")
-                        }
-                    }
-                }
             }
         }
     }

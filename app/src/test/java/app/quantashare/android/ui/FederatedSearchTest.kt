@@ -90,10 +90,16 @@ class FederatedSearchTest {
         assertEquals("in", result.single().id)
     }
 
-    @Test fun allowFolderSelectionAndSearchBeyondTheFirstHundred() {
-        val rows = (0..150).map { SearchItem(it.toString(), "name $it", "text/plain", 10L,
-            it.toLong(), "Drive", document = "content://test/$it", tree = if (it == 150) "b" else "a", device = true) }
-        assertEquals(151, rows.matching("name", SearchScope.ALL, SearchFilters()).size)
-        assertEquals("150", rows.matching("", SearchScope.DEVICE, SearchFilters(), tree = "b").single().id)
+    @Test fun searchFindsMediaAcrossDeviceCollectionsBeyondTheFirstHundred() {
+        val rows = (0..150).map {
+            val collection = if (it == 150) "video" else "images"
+            val uri = "content://media/external/$collection/media/$it"
+            SearchItem(uri, "clip_$it", if (it == 150) "video/mp4" else "image/jpeg", 10L,
+                it.toLong(), "This device", document = uri, device = true)
+        }
+        assertEquals(151, rows.matching("clip_", SearchScope.DEVICE, SearchFilters()).size)
+        val video = rows.matching("CLIP_15", SearchScope.ALL, SearchFilters(type = SearchType.VIDEO)).single()
+        assertEquals("content://media/external/video/media/150", video.document)
+        assertTrue(rows.matching("clip_", SearchScope.SHARED, SearchFilters()).isEmpty())
     }
 }

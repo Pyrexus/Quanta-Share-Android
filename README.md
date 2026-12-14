@@ -22,6 +22,7 @@ Quanta Share is a native Android client for sharing original files and managing 
 | :--- | :--- |
 | **↗ Continuous transfers** | Start sending known-size files directly, follow live speed and ETA, and pause, resume, retry, or cancel transfers. |
 | **☁ Personal cloud** | Browse folders, search files, filter media, inspect storage use, rename and move entries, and retrieve originals. |
+| **Find your files** | Grant optional media access to search images, videos and audio by filename on your device. |
 | **⏱ Sharing controls** | Choose an expiry or keep a link open. Permit one resumable download session per file. |
 | **▦ Batch sharing** | Share several files through one compact link with a swipeable collection. |
 | **◈ Native previews** | Inspect images, GIFs, video, audio, multipage PDFs, and text. Export branded QR cards for your links. |

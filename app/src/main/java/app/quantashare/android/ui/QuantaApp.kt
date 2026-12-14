@@ -157,6 +157,7 @@ fun QuantaApp(
         onSearch = {
             searchQuery = ""
             searchOpen = true
+            actions.requestMediaAccess?.invoke(true)
         },
     ) {
         if (historyError != null)
