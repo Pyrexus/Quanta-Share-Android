@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +58,8 @@ internal fun UpdatesScreen(update: UpdateState, actions: AppActions, onBack: () 
                         update.release?.let { "Version " + it.version + " available" }
                             ?: "Quanta Share " + BuildConfig.VERSION_NAME,
                         style = MaterialTheme.typography.titleLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         update.message
@@ -129,18 +134,23 @@ internal fun AboutScreen(info: (String) -> Unit, actions: AppActions, onBack: ()
                 color = MaterialTheme.colorScheme.primaryContainer,
             ) {
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 25.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Image(
                         painterResource(R.drawable.ic_quanta_mark),
                         contentDescription = "Quanta Share app mark",
-                        modifier = Modifier.size(104.dp),
+                        modifier = Modifier.fillMaxWidth(.32f)
+                            .wrapContentWidth()
+                            .widthIn(max = 104.dp)
+                            .aspectRatio(1f),
                     )
                     Text(
                         "Quanta Share",
                         style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         textAlign = TextAlign.Center,
                     )

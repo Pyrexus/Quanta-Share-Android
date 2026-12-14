@@ -22,29 +22,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Snackbar
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
@@ -57,10 +50,10 @@ import androidx.lifecycle.lifecycleScope
 import app.quantashare.android.data.TransferRecord
 import app.quantashare.android.ui.AppActions
 import app.quantashare.android.ui.LocalCompanionSeed
+import app.quantashare.android.ui.LockScreen
 import app.quantashare.android.ui.rememberCompanionSeed
 import app.quantashare.android.ui.PendingSave
 import app.quantashare.android.ui.QuantaApp
-import app.quantashare.android.ui.QuantaIcons
 import app.quantashare.android.ui.QuantaViewModel
 import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.ui.theme.LocalOled
@@ -180,13 +173,12 @@ class MainActivity : FragmentActivity() {
                             Text("Quanta Share", style = MaterialTheme.typography.headlineMedium)
                             if (LocalMotion.current == 0) LoadingIndicator(progress = { .5f }, modifier = Modifier.size(56.dp))
                             else LoadingIndicator(Modifier.size(56.dp), color = MaterialTheme.colorScheme.primary)
-                        } else if (locked) Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
-                            Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.primaryContainer) { Icon(QuantaIcons.Lock, null, Modifier.padding(25.dp).size(38.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
-                            Text("Quanta Share is locked", style = MaterialTheme.typography.headlineLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                            Text("Unlock to see your files and saved links.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                            authError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
-                            Button({ authenticate("unlock") }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("lock.unlock"), shapes = ButtonDefaults.shapes()) { Text("Unlock Quanta Share") }
-                            if (!lockAvailable) TextButton({ openExternal(Intent(Settings.ACTION_SECURITY_SETTINGS)) }) { Text("Set up a device screen lock") }
+                        } else if (locked) {
+                            LockScreen(
+                                authError, lockAvailable,
+                                unlock = { authenticate("unlock") },
+                                setup = { openExternal(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
+                            )
                         } else CompositionLocalProvider(LocalCompanionSeed provides rememberCompanionSeed(state.cloudIdentity)) {
                             QuantaApp(state, ui, actions(), lockAvailable, historyError)
                         }

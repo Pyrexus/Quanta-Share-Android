@@ -21,4 +21,4 @@ Development-only dependencies include JUnit, AndroidX Test, Espresso, MockWebSer
 
 ## Phosphor Icons
 
-The interface uses a subset of [Phosphor Duotone](https://github.com/phosphor-icons/core/tree/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets/duotone). `QuantaIcons.kt` renders the original vector paths with a slightly stronger secondary fill. The copyright and MIT license are bundled in `app/src/main/assets/licenses/Phosphor-MIT.txt`. Quanta's brand artwork remains original.
+The interface uses a subset of [Phosphor Duotone](https://github.com/phosphor-icons/core/tree/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets/duotone). `QuantaIcons.kt` uses only the outline paths, omitting the secondary fills. The copyright and MIT license are bundled in `app/src/main/assets/licenses/Phosphor-MIT.txt`. Quanta's brand artwork remains original.

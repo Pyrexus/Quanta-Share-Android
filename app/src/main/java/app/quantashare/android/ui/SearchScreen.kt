@@ -18,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,7 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +67,7 @@ internal fun SearchScreen(
     openRecord: (String) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
+    val inspecting = LocalInspectionMode.current
     val focus = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     var source by rememberSaveable { mutableStateOf(SearchScope.ALL) }
@@ -102,10 +104,13 @@ internal fun SearchScreen(
             }
         }
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) changeFolder(uri, true)
+    val picker = if (inspecting) null else {
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) changeFolder(uri, true)
+        }
     }
     LaunchedEffect(grantsChanged, reload) {
+        if (inspecting) return@LaunchedEffect
         reading = true
         try {
             documents = context.searchDocuments()
@@ -119,6 +124,7 @@ internal fun SearchScreen(
     }
     // Fetch once, independently of the typed query, and after Cloud edits or an explicit retry.
     LaunchedEffect(ui.authSignedIn, state.cloudIdentity?.id, ui.cloudLoading, reload) {
+        if (inspecting) return@LaunchedEffect
         val fetch = actions.searchCloud
         cloudFailed = false
         if (!ui.authSignedIn || fetch == null || ui.cloudLoading) return@LaunchedEffect
@@ -184,7 +190,13 @@ internal fun SearchScreen(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onBack, Modifier.testTag("search.back")) { Icon(QuantaIcons.Back, "Back") }
-            Text("Search files", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Search files", Modifier.weight(1f),
+                style =
+                    if (LocalDensity.current.fontScale > 1.2f) MaterialTheme.typography.titleMedium
+                    else MaterialTheme.typography.titleLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
             IconButton({ focus.clearFocus(); managing = true }, Modifier.testTag("search.folders")) {
                 Icon(QuantaIcons.Folder, "Search folders")
             }
@@ -197,7 +209,7 @@ internal fun SearchScreen(
             onValueChange = { onQueryChange(it.take(220)) },
             modifier = Modifier.fillMaxWidth().testTag("search.input"),
             singleLine = true,
-            placeholder = { Text("Search by file name") },
+            placeholder = { Text("Search by file name", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(QuantaIcons.Search, null, tint = colors.primary) },
             trailingIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -215,18 +227,18 @@ internal fun SearchScreen(
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(SearchScope.entries) { option ->
-                FilterChip(
+                QuantaFilterChip(
                     selected = source == option && activeFolder == null,
                     onClick = { source = option; activeFolder = null },
-                    label = { Text(option.title) },
+                    label = option.title,
                     modifier = Modifier.testTag("search.scope." + option.name.lowercase()),
                 )
             }
             items(documents.folders, key = { it.uri }) { folder ->
-                FilterChip(
+                QuantaFilterChip(
                     selected = activeFolder == folder,
                     onClick = { source = SearchScope.DEVICE; activeFolder = folder },
-                    label = { Text(folder.name) },
+                    label = folder.name,
                 )
             }
         }
@@ -299,7 +311,7 @@ internal fun SearchScreen(
         documents.folders,
         choose = {
             managing = false
-            try { picker.launch(null) } catch (_: android.content.ActivityNotFoundException) {
+            try { picker?.launch(null) } catch (_: android.content.ActivityNotFoundException) {
                 grantError = "Your device does not have a folder picker."
             }
         },

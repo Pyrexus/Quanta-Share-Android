@@ -2,7 +2,6 @@ package app.quantashare.android.ui
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,8 +31,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -53,9 +52,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,6 +67,11 @@ import app.quantashare.android.ui.theme.LocalMotion
 import app.quantashare.android.util.FileRules
 import java.text.DateFormat
 import java.util.Date
+
+@Composable
+private fun cloudRepository() =
+    if (LocalInspectionMode.current) null
+    else (LocalContext.current.applicationContext as QuantaApplication).graph.repository
 
 @Composable
 fun CloudScreen(
@@ -86,7 +90,7 @@ fun CloudScreen(
     var sortMenu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val view = state.preferences.cloudView
-    val repository = (LocalContext.current.applicationContext as QuantaApplication).graph.repository
+    val repository = cloudRepository()
     val labels =
         mapOf(
             "Images" to "images",
@@ -114,13 +118,13 @@ fun CloudScreen(
                 !device,
                 { device = false },
                 shape = SegmentedButtonDefaults.itemShape(0, 2),
-                label = { Text("Quanta Cloud") },
+                label = { Text("Quanta Cloud", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
             SegmentedButton(
                 device,
                 { device = true },
                 shape = SegmentedButtonDefaults.itemShape(1, 2),
-                label = { Text("This device") },
+                label = { Text("This device", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
         if (device)
@@ -149,7 +153,12 @@ fun CloudScreen(
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Text(ui.cloudFolderName, style = MaterialTheme.typography.headlineLarge)
+                            Text(
+                                ui.cloudFolderName,
+                                style = MaterialTheme.typography.headlineLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             Surface(
                                 Modifier.fillMaxWidth()
                                     .animateContentSize(tween(LocalMotion.current)),
@@ -286,10 +295,9 @@ fun CloudScreen(
                                     color = colors.onSurfaceVariant,
                                 )
                                 Box {
-                                    FilledTonalIconButton(
+                                    IconButton(
                                         { sortMenu = true },
                                         Modifier.testTag("cloud.sort"),
-                                        shape = RoundedCornerShape(16.dp),
                                     ) {
                                         Icon(
                                             QuantaIcons.Sort,
@@ -326,14 +334,7 @@ fun CloudScreen(
                                                             Modifier.size(20.dp),
                                                         )
                                                 },
-                                                modifier =
-                                                    Modifier.padding(horizontal = 8.dp)
-                                                        .clip(RoundedCornerShape(16.dp))
-                                                        .background(
-                                                            if (order == sort)
-                                                                colors.secondaryContainer
-                                                            else Color.Transparent,
-                                                        ),
+                                                modifier = Modifier.padding(horizontal = 8.dp),
                                             )
                                         }
                                     }
@@ -435,9 +436,7 @@ fun CloudScreen(
                             if (view == "grid")
                                 Column {
                                     Box(
-                                        Modifier.fillMaxWidth()
-                                            .aspectRatio(1.75f)
-                                            .background(colors.surfaceContainer),
+                                        Modifier.fillMaxWidth().aspectRatio(1.75f),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         if (file.category == "images")
@@ -447,7 +446,7 @@ fun CloudScreen(
                                                 file.size,
                                                 file.share.token,
                                                 sourceUri =
-                                                    repository.localSource(
+                                                    repository?.localSource(
                                                         file.share.token,
                                                         file.id,
                                                     ),
@@ -483,9 +482,7 @@ fun CloudScreen(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Box(
-                                        Modifier.size(44.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(colors.surfaceContainer),
+                                        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         if (file.category == "images")
@@ -495,7 +492,7 @@ fun CloudScreen(
                                                 file.size,
                                                 file.share.token,
                                                 sourceUri =
-                                                    repository.localSource(
+                                                    repository?.localSource(
                                                         file.share.token,
                                                         file.id,
                                                     ),
@@ -578,7 +575,6 @@ internal fun CloudDetailsSheet(
     actions: AppActions,
     folders: List<CloudFolder>,
 ) {
-    val repository = (LocalContext.current.applicationContext as QuantaApplication).graph.repository
     var rename by remember { mutableStateOf(false) }
     var name by remember(file.id) { mutableStateOf(file.name) }
     var remove by remember { mutableStateOf(false) }
@@ -598,7 +594,10 @@ internal fun CloudDetailsSheet(
                 .padding(start = 24.dp, end = 24.dp, bottom = 30.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(file.name, style = MaterialTheme.typography.headlineSmall)
+            Text(
+                file.name, style = MaterialTheme.typography.headlineSmall,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 "${FileRules.size(file.size)} · Quanta Cloud",
                 style = MaterialTheme.typography.bodySmall,
@@ -610,7 +609,7 @@ internal fun CloudDetailsSheet(
                     file.mime,
                     file.size,
                     file.share.token,
-                    sourceUri = repository.localSource(file.share.token, file.id),
+                    sourceUri = cloudRepository()?.localSource(file.share.token, file.id),
                     cloudFileId = if (file.download_url != null) file.id else null,
                 )
                 TextButton({ preview = false }) { Text("Close preview") }
@@ -747,7 +746,10 @@ internal fun CloudDetailsSheet(
                             dismiss()
                         }) {
                             Icon(QuantaIcons.Folder, null, Modifier.size(18.dp))
-                            Text(folder.name, Modifier.padding(start = 8.dp))
+                            Text(
+                                folder.name, Modifier.padding(start = 8.dp),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

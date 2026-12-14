@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.core.content.edit
 
 enum class Palette(val label: String) {
@@ -58,6 +59,11 @@ private fun SharedPreferences.readAppearance(): Appearance {
 // Keep cosmetic choices local to the device, independent of account and transfer history.
 @Composable
 internal fun ProvideAppearance(content: @Composable (Appearance) -> Unit) {
+    if (LocalInspectionMode.current) {
+        val preview = Appearance(palette = Palette.QUANTA)
+        CompositionLocalProvider(LocalAppearance provides preview) { content(preview) }
+        return
+    }
     val context = LocalContext.current
     val store = remember(context) {
         context.getSharedPreferences("quanta.appearance", Context.MODE_PRIVATE)

@@ -86,6 +86,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
+    implementation(libs.compose.windowSizeClass)
     implementation(libs.compose.animation)
     implementation(libs.compose.tooling.preview)
     implementation(libs.coroutines.android)

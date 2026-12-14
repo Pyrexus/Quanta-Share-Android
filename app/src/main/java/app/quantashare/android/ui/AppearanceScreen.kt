@@ -6,10 +6,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,7 +20,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.AppTheme
 import app.quantashare.android.ui.theme.AppFont
@@ -78,7 +80,12 @@ internal fun AppearanceLink(onClick: () -> Unit) {
         ) {
             PaletteSample(LocalAppearance.current.palette)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Appearance",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     "Theme, colours and font",
                     style = MaterialTheme.typography.bodyMedium,
@@ -103,6 +110,8 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
                 "Appearance",
                 Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             val reset = {
                 update(Appearance())
@@ -117,7 +126,7 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
             }
         }
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Surface(
@@ -130,15 +139,24 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Made for sharing", style = MaterialTheme.typography.headlineSmall)
+                    Column(Modifier.weight(2f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "Made for sharing",
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         Text(
                             look.font.label + " · " + look.palette.label,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (LocalDensity.current.fontScale < 1.5f) UploadEmblem(Modifier.size(108.dp, 88.dp))
+                    if (LocalDensity.current.fontScale < 1.5f) {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                            UploadEmblem(Modifier.widthIn(max = 108.dp).fillMaxWidth().aspectRatio(1.2f))
+                        }
+                    }
                 }
             }
             OptionGroup("Theme") {
@@ -161,13 +179,12 @@ internal fun AppearanceScreen(theme: AppTheme, onTheme: (AppTheme) -> Unit, onBa
                             palette.label, look.palette == palette, "palette." + palette.name.lowercase(),
                             Modifier.weight(1f), { update(look.copy(palette = palette)) },
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                 PaletteSample(palette)
                                 if (look.palette == palette) {
                                     Icon(
                                         QuantaIcons.Check, null,
-                                        Modifier.size(22.dp).background(MaterialTheme.colorScheme.surface, CircleShape).padding(2.dp),
-                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        Modifier.align(Alignment.TopEnd).size(18.dp),
                                     )
                                 }
                             }
@@ -200,11 +217,21 @@ private fun FontMenu(font: AppFont, select: (AppFont) -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(42.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                        Text("Aa", Modifier.clearAndSetSemantics {}, fontFamily = font.family(),
-                            color = colors.onPrimaryContainer, style = MaterialTheme.typography.titleMedium)
-                    }
-                    Text(font.label, Modifier.weight(1f), fontFamily = font.family(), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Aa",
+                        Modifier.clearAndSetSemantics {},
+                        fontFamily = font.family(),
+                        color = colors.primary,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        font.label,
+                        Modifier.weight(1f),
+                        fontFamily = font.family(),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Icon(QuantaIcons.Chevron, null, Modifier.size(22.dp).rotate(if (expanded) -90f else 90f))
                 }
             }
@@ -260,17 +287,18 @@ private fun OptionGroup(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, Modifier.padding(start = 4.dp).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-        FlowRow(
-            Modifier.fillMaxWidth().selectableGroup(),
-            maxItemsInEachRow = when {
-                LocalDensity.current.fontScale > 1.5f -> 1
-                swatches -> 3
-                else -> Int.MAX_VALUE
-            },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            content = content,
-        )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val gap = 6.dp
+            val minWidth =
+                (if (swatches) 92.dp else 76.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            FlowRow(
+                Modifier.fillMaxWidth().selectableGroup(),
+                maxItemsInEachRow = ((maxWidth + gap) / (minWidth + gap)).toInt().coerceIn(1, 3),
+                horizontalArrangement = Arrangement.spacedBy(gap),
+                verticalArrangement = Arrangement.spacedBy(gap),
+                content = content,
+            )
+        }
     }
 }
 
@@ -287,7 +315,7 @@ private fun Option(
     val shape = RoundedCornerShape(20.dp)
     Box(
         modifier.heightIn(min = 52.dp).clip(shape)
-            .background(if (selected) colors.primaryContainer else colors.surfaceContainerLow)
+            .background(if (selected) colors.primaryContainer else settingsCardColor())
             .border(1.5.dp, if (selected) colors.primary else Color.Transparent, shape)
             .testTag("settings.$tag").selectable(selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 10.dp),
@@ -300,7 +328,13 @@ private fun Option(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 sample?.invoke()
-                Text(label, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    label,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
