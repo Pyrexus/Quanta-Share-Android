@@ -295,7 +295,10 @@ private fun SearchRow(item: SearchItem, open: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FileBadge(item.name, item.mime, Modifier.size(42.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    item.name, style = MaterialTheme.typography.titleSmall,
+                    minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     listOfNotNull(item.source, item.person?.takeIf { it.isNotBlank() }, date).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,

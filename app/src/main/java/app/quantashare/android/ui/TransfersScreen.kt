@@ -10,14 +10,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -39,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.quantashare.android.data.TransferKind
@@ -156,9 +161,18 @@ fun TransfersScreen(
     syncError: String? = null,
     signedIn: Boolean = false,
     profileId: String? = null,
+    cancelConfirmed: (String) -> Unit = cancel,
 ) {
     var filter by rememberSaveable { mutableStateOf(QueueFilter.ALL) }
     var direction by rememberSaveable { mutableStateOf<TransferKind?>(null) }
+    var showCancelAll by rememberSaveable { mutableStateOf(false) }
+    if (showCancelAll) {
+        CancelTransfersDialog(
+            records = records.filter { it.status.running || it.status == TransferStatus.QUEUED },
+            cancel = cancelConfirmed,
+            dismiss = { showCancelAll = false },
+        )
+    }
     val visible = remember(records, direction, filter) {
         records.filter { (direction == null || it.kind == direction) && filter.includes(it) }
             .sortedBy { if (it.status.pending || it.needsAttention) 0 else 1 }
@@ -177,7 +191,9 @@ fun TransfersScreen(
             )
         }
         if (records.isNotEmpty()) {
-            item { SyncStatus(records, retrySync, syncing, syncError, signedIn, profileId) }
+            item {
+                SyncStatus(records, retrySync, syncing, syncError, signedIn, profileId) { showCancelAll = true }
+            }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -243,6 +259,68 @@ fun TransfersScreen(
 }
 
 @Composable
+private fun CancelTransfersDialog(
+    records: List<TransferRecord>,
+    cancel: (String) -> Unit,
+    dismiss: () -> Unit,
+) {
+    val ids = records.map { it.id }
+    var selection by rememberSaveable { mutableStateOf(ids) }
+    val selected = ids.intersect(selection.toSet())
+    val allSelected = selected.size == ids.size
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("Cancel transfers?") },
+        text = {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                item {
+                    if (records.isEmpty()) {
+                        Text("No active or queued transfers remain.")
+                    } else {
+                        Text("We’ll request cleanup of unfinished copies. Your original files are kept.")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${selected.size} of ${ids.size} selected", Modifier.weight(1f))
+                            TextButton({ selection = if (allSelected) emptyList() else ids }) {
+                                Text(if (allSelected) "Clear all" else "Select all")
+                            }
+                        }
+                    }
+                }
+                items(records, key = { it.id }) { record ->
+                    val checked = record.id in selected
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .toggleable(checked, role = Role.Checkbox) { include ->
+                                selection = if (include) selection + record.id else selection - record.id
+                            }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Checkbox(checked, onCheckedChange = null)
+                        Column(Modifier.weight(1f)) {
+                            Text(record.name, style = MaterialTheme.typography.titleSmall)
+                            val direction = if (record.kind == TransferKind.UPLOAD) "Upload" else "Download"
+                            Text("$direction · ${FileRules.size(record.size)}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    dismiss()
+                    selected.forEach(cancel)
+                },
+                enabled = selected.isNotEmpty(),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            ) { Text("Cancel (${selected.size})") }
+        },
+        dismissButton = { TextButton(dismiss) { Text("Keep transfers") } },
+    )
+}
+
+@Composable
 private fun SyncStatus(
     records: List<TransferRecord>,
     retrySync: () -> Unit,
@@ -250,6 +328,7 @@ private fun SyncStatus(
     syncError: String?,
     signedIn: Boolean,
     profileId: String?,
+    onCancelAll: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val running = records.count { it.status.running }
@@ -289,6 +368,11 @@ private fun SyncStatus(
                     label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
+                if (running + queued > 0) {
+                    TextButton(onCancelAll, colors = ButtonDefaults.textButtonColors(contentColor = colors.onPrimaryContainer)) {
+                        Text("Cancel all")
+                    }
+                }
             }
             val details = buildList {
                 if (attention > 0 && running > 0) add("$running active")

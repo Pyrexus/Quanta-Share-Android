@@ -2,19 +2,20 @@ package app.quantashare.android.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -57,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.WindowHeightSizeClass
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
@@ -65,17 +67,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -159,7 +164,7 @@ fun QuantaApp(
             searchOpen = true
             actions.requestMediaAccess?.invoke(true)
         },
-    ) {
+    ) { navigation ->
         if (historyError != null)
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -183,25 +188,10 @@ fun QuantaApp(
                 openRecord = details,
             )
         else
-            AnimatedContent(
-                tab,
+            navigation.AnimatedContent(
                 transitionSpec = {
-                    val direction =
-                        if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                    (fadeIn(tween(duration)) +
-                            slideInHorizontally(tween(duration)) {
-                                direction * it / 16
-                            } +
-                            scaleIn(tween(duration), initialScale = 0.98f))
-                        .togetherWith(
-                            fadeOut(tween(duration / 2)) +
-                                slideOutHorizontally(tween(duration)) {
-                                    -direction * it / 16
-                                } +
-                                scaleOut(tween(duration), targetScale = 0.98f),
-                        )
+                    (fadeIn(tween(duration)) togetherWith fadeOut(tween(duration))).using(null)
                 },
-                label = "Navigation",
             ) { page ->
                 when (page) {
                     Tab.HOME ->
@@ -230,6 +220,7 @@ fun QuantaApp(
                             syncError = ui.cloudError,
                             signedIn = ui.authSignedIn,
                             profileId = state.cloudIdentity?.id,
+                            cancelConfirmed = actions.cancel,
                         )
                     Tab.LIBRARY ->
                         CloudScreen(
@@ -469,8 +460,9 @@ internal fun QuantaScaffold(
     ui: TransientState,
     onSelect: (Tab) -> Unit = {},
     onSearch: () -> Unit = {},
-    content: @Composable () -> Unit,
+    content: @Composable (Transition<Tab>) -> Unit,
 ) {
+    val navigation = updateTransition(tab, label = "Navigation")
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         val window = WindowSizeClass.calculateFromSize(DpSize(maxWidth, maxHeight))
         val short = window.heightSizeClass == WindowHeightSizeClass.Compact
@@ -544,7 +536,9 @@ internal fun QuantaScaffold(
                             ) {
                                 Icon(
                                     QuantaIcons.Search, null,
-                                    Modifier.size(24.dp),
+                                    Modifier.size(40.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                                        .padding(8.dp),
                                     tint = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
@@ -554,15 +548,7 @@ internal fun QuantaScaffold(
                                     contentDescription = "Open profile and settings"
                                 },
                             ) {
-                                if (ui.authSignedIn) {
-                                    ProfileAvatar(
-                                        state.cloudIdentity?.name,
-                                        state.cloudIdentity?.photoUrl,
-                                        Modifier.size(40.dp),
-                                    )
-                                } else {
-                                    ProfileCompanion(Modifier.size(40.dp), animated = false)
-                                }
+                                ProfileFlip(navigation, state, ui.authSignedIn)
                             }
                         },
                         expandedHeight = if (short) 52.dp else 64.dp,
@@ -574,7 +560,7 @@ internal fun QuantaScaffold(
                 },
                 bottomBar = {
                     if (!rail && !searchOpen) {
-                        NavigationPill(tab, state.records.count { it.status.pending }, onSelect)
+                        NavigationPill(navigation, state.records.count { it.status.pending }, onSelect)
                     }
                 },
             ) { padding ->
@@ -587,7 +573,7 @@ internal fun QuantaScaffold(
                             .fillMaxSize()
                             .padding(horizontal = gutter, vertical = verticalPadding),
                     ) {
-                        content()
+                        content(navigation)
                     }
                 }
             }
@@ -596,7 +582,36 @@ internal fun QuantaScaffold(
 }
 
 @Composable
-private fun NavigationPill(tab: Tab, pending: Int, select: (Tab) -> Unit) {
+private fun ProfileFlip(navigation: Transition<Tab>, state: AppState, signedIn: Boolean) {
+    val motion = LocalMotion.current
+    val angle by navigation.animateFloat(
+        transitionSpec = { tween(motion, easing = EaseInOut) },
+        label = "Profile flip",
+    ) { if (it == Tab.SETTINGS) 180f else 0f }
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.size(40.dp).clearAndSetSemantics {}) {
+        val avatar = Modifier.matchParentSize().graphicsLayer {
+            cameraDistance = 12f * density
+            rotationY = angle
+            alpha = if (angle < 90f) 1f else 0f
+        }
+        if (signedIn) ProfileAvatar(state.cloudIdentity?.name, state.cloudIdentity?.photoUrl, avatar)
+        else ProfileCompanion(avatar, animated = false)
+        Icon(
+            QuantaIcons.Settings, null,
+            Modifier.matchParentSize().graphicsLayer {
+                cameraDistance = 12f * density
+                rotationY = angle - 180f
+                alpha = if (angle >= 90f) 1f else 0f
+            }.background(colors.primaryContainer, CircleShape).padding(8.dp),
+            tint = colors.onPrimaryContainer,
+        )
+    }
+}
+
+@Composable
+private fun NavigationPill(navigation: Transition<Tab>, pending: Int, select: (Tab) -> Unit) {
+    val tab = navigation.targetState
     val colors = MaterialTheme.colorScheme
     val motion = LocalMotion.current
     val destinations = Tab.entries.filter { it != Tab.SETTINGS }
@@ -614,11 +629,10 @@ private fun NavigationPill(tab: Tab, pending: Int, select: (Tab) -> Unit) {
             BoxWithConstraints(Modifier.padding(6.dp)) {
                 val slot = maxWidth / destinations.size
                 if (tab in destinations) {
-                    val index by animateFloatAsState(
-                        destinations.indexOf(tab).toFloat(),
-                        animationSpec = if (motion == 0) tween(0) else spring(dampingRatio = .82f, stiffness = 480f),
+                    val index by navigation.animateFloat(
+                        transitionSpec = { if (initialState == Tab.SETTINGS) snap() else tween(motion) },
                         label = "Tab indicator",
-                    )
+                    ) { destinations.indexOf(it).coerceAtLeast(0).toFloat() }
                     Box(Modifier.matchParentSize()) {
                         Box(
                             Modifier.offset { androidx.compose.ui.unit.IntOffset((slot * index).roundToPx(), 0) }
@@ -631,16 +645,18 @@ private fun NavigationPill(tab: Tab, pending: Int, select: (Tab) -> Unit) {
                 Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                     destinations.forEach { item ->
                         val active = tab == item
-                        val lift by animateFloatAsState(
-                            if (active) 1f else 0f,
-                            animationSpec = if (motion == 0) tween(0) else spring(dampingRatio = .62f, stiffness = 480f),
+                        val interactions = remember { MutableInteractionSource() }
+                        val lift by navigation.animateFloat(
+                            transitionSpec = { tween(motion) },
                             label = "Selected destination",
-                        )
-                        val ink = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant
+                        ) { if (it == item) 1f else 0f }
+                        val ink = lerp(colors.onSurfaceVariant, colors.onPrimaryContainer, lift)
                         val hasTransfers = item == Tab.TRANSFERS && pending > 0
                         Column(
                             Modifier.weight(1f).heightIn(min = 56.dp).clip(CircleShape)
-                                .selectable(active, role = Role.Tab) { select(item) }
+                                .selectable(active, interactionSource = interactions, indication = null, role = Role.Tab) {
+                                    select(item)
+                                }
                                 .testTag("nav.${item.name.lowercase()}")
                                 .semantics {
                                     if (hasTransfers) stateDescription = if (pending == 1) "1 active transfer" else "$pending active transfers"
@@ -649,7 +665,7 @@ private fun NavigationPill(tab: Tab, pending: Int, select: (Tab) -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Box {
+                            Box(Modifier.indication(interactions, ripple(bounded = false, radius = 20.dp))) {
                                 Icon(
                                     item.icon, null, Modifier.size(23.dp).graphicsLayer {
                                         scaleX = 1f + .12f * lift

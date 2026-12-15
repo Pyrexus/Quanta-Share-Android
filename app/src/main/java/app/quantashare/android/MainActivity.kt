@@ -216,6 +216,12 @@ class MainActivity : FragmentActivity() {
         copy = ::copyPrivate, share = ::sharePrivate, openFile = ::openSavedFile,
         docs = { kind -> if (kind in setOf("docs", "developers")) openExternal(Intent(Intent.ACTION_VIEW, Uri.parse(model.graph.api.webUrls.endpoint(kind).toString()))) },
         report = ::report,
+        openRepository = {
+            openExternal(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Pyrexus/Quanta-Share-Android")))
+        },
+        supportDevelopment = {
+            contactSupport("Support Quanta Share development", "How can I contribute financially to Quanta Share for Android?")
+        },
         retrySync = model::retrySync,
         searchCloud = model::searchCloud,
         requestMediaAccess = ::requestMediaAccess,
@@ -302,11 +308,18 @@ class MainActivity : FragmentActivity() {
         openExternal(Intent.createChooser(view, "Open file"))
     }
     private fun report(token: String?) {
-        val email = model.abuseEmail
-        if (email == null) { model.notice("The service hasn’t published an abuse address. Open the website’s contact information."); openExternal(Intent(Intent.ACTION_VIEW, Uri.parse(model.graph.api.webUrls.origin.toString()))); return }
         val link = token?.let { runCatching { model.graph.api.webUrls.shareUrl(it) }.getOrNull() }
         val body = "Please describe the issue and any relevant details.\n\n${link?.let { "File link: $it\n" } ?: ""}"
-        val uri = Uri.parse("mailto:${Uri.encode(email)}?subject=${Uri.encode("Quanta Share support / content report")}&body=${Uri.encode(body)}")
+        contactSupport("Quanta Share support / content report", body)
+    }
+    private fun contactSupport(subject: String, body: String) {
+        val email = model.abuseEmail
+        if (email == null) {
+            model.notice("No support address is available. Check the website for contact information.")
+            openExternal(Intent(Intent.ACTION_VIEW, Uri.parse(model.graph.api.webUrls.origin.toString())))
+            return
+        }
+        val uri = Uri.parse("mailto:${Uri.encode(email)}?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}")
         openExternal(Intent(Intent.ACTION_SENDTO, uri))
     }
     private fun openExternal(intent: Intent, save: Boolean = false) {

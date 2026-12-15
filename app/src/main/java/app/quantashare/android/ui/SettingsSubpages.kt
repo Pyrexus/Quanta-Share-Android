@@ -175,6 +175,21 @@ internal fun AboutScreen(info: (String) -> Unit, actions: AppActions, onBack: ()
             }
             SettingsGroup {
                 SettingLink(
+                    "Star on GitHub",
+                    "Help others discover the open-source Android app",
+                    QuantaIcons.Star,
+                    actions.openRepository,
+                )
+                Spacer(Modifier.size(2.dp))
+                SettingLink(
+                    "Support development",
+                    "Email the team about funding options",
+                    QuantaIcons.External,
+                    actions.supportDevelopment,
+                )
+            }
+            SettingsGroup {
+                SettingLink(
                     "About Quanta Share",
                     "Features, licences and project information",
                     QuantaIcons.Info,

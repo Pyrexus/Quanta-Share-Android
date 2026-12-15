@@ -69,6 +69,7 @@ import app.quantashare.android.ui.theme.LocalOled
 import app.quantashare.android.ui.theme.Palette
 import app.quantashare.android.util.FileRules
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -273,29 +274,30 @@ fun Eyebrow(text: String, icon: ImageVector? = null) {
 
 @Composable
 fun SectionTitle(title: String, caption: String? = null, action: (@Composable () -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Text(
                 title,
+                Modifier.weight(1f),
                 style = if (LocalDensity.current.fontScale > 1.2f) MaterialTheme.typography.titleMedium
                     else MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (caption != null)
-                Text(
-                    caption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            action?.invoke()
         }
-        action?.invoke()
+        if (caption != null)
+            Text(
+                caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
     }
 }
 
@@ -510,6 +512,13 @@ fun UploadEmblem(modifier: Modifier = Modifier, animate: Boolean = false, presse
         val tile = RoundedCornerShape(unit * .15f)
         val pocket = RoundedCornerShape(unit * .20f)
         listOf(QuantaIcons.Image, QuantaIcons.File).forEachIndexed { index, icon ->
+            val entrance = remember(move) { Animatable(if (move) 0f else 1f) }
+            LaunchedEffect(move) {
+                if (move) {
+                    delay(60L + index * 90L)
+                    entrance.animateTo(1f, spring(dampingRatio = .58f, stiffness = 210f))
+                }
+            }
             val left = index == 0
             val sign = if (left) -1f else 1f
             val paper = when {
@@ -527,11 +536,11 @@ fun UploadEmblem(modifier: Modifier = Modifier, animate: Boolean = false, presse
             Box(
                 Modifier.size(unit * .57f, unit * .69f)
                     .graphicsLayer {
-                        val spread = reveal.value - .18f * squeeze
+                        val spread = entrance.value * (1f - .18f * squeeze)
                         translationX = unit.toPx() * .44f * sign * spread
                         translationY = unit.toPx() * (.14f - .19f * spread)
-                        rotationZ = sign * 16f * spread
-                        scaleX = .84f + .16f * spread
+                        rotationZ = sign * (22f * spread - 6f)
+                        scaleX = .78f + .22f * spread
                         scaleY = scaleX
                     }
                     .shadow(3.dp, tile)

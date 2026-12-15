@@ -73,7 +73,7 @@ private val actions = AppActions()
 @Composable
 private fun PreviewPage(tab: Tab, searchOpen: Boolean = false, content: @Composable () -> Unit) {
     QuantaTheme(sampleState.preferences) {
-        QuantaScaffold(tab, searchOpen, sampleState, sampleUi, content = content)
+        QuantaScaffold(tab, searchOpen, sampleState, sampleUi) { content() }
     }
 }
 

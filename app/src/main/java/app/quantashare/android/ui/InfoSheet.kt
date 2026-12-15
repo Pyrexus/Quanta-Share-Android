@@ -23,7 +23,12 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -38,8 +43,8 @@ fun InfoSheet(kind: String, dismiss: () -> Unit, docs: (String) -> Unit) {
         Column(
             Modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(19.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -85,55 +90,84 @@ fun InfoSheet(kind: String, dismiss: () -> Unit, docs: (String) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                InfoParagraph(
-                    "What goes to Quanta Share",
-                    "Only files you select and confirm are uploaded, together with their names, sizes, and file types. The service receives your network address and request metadata to deliver files and enforce rate and abuse controls. Ordinary sharing works without signing in. Cloud saving requires Google sign-in and uses your display name and account photo. You can edit your display name in Profile.",
-                )
-                InfoParagraph(
-                    "Find your files",
-                    "With your permission, Quanta Share searches the names of photos, videos and audio files you allow it to access. The search runs on your device without uploading files or filenames. You can still choose files to share and save with Android’s file picker if you decline.",
-                )
-                InfoParagraph(
-                    "Encrypted, with honest boundaries",
-                    "Connections use HTTPS. Public uploads are encrypted at rest on Quanta Share storage. This is server-managed encryption, not end-to-end encryption. A verified download is checked against the server’s SHA-256 before it is saved.",
-                )
-                InfoParagraph(
-                    "A link is access",
-                    "Anyone with a share link or QR code can download its file. There is no public file directory. Keep links private when the file is private. The service owner can access stored files for support, and administrators can remove files and revoke links for abuse or operating needs.",
-                )
-                InfoParagraph(
-                    "Link controls",
-                    "Senders can set an expiry or allow one recipient per file. One-time downloads reserve a session that can resume for up to 24 hours, ending earlier if the link expires. Previews are disabled for one-time links. Expiring a link keeps its private Cloud copy. Keep your own copy of important files.",
-                )
-                InfoParagraph(
-                    "On this device",
-                    "Link history, upload capabilities, and temporary transfer copies are encrypted with keys protected by Android Keystore. Local history and temporary copies are excluded from app backups. Transfers need temporary device storage; successful transfer copies are removed. Files you save in a folder are ordinary files managed by that folder’s provider.",
-                )
-                InfoParagraph(
-                    "Share responsibly",
-                    "Share only content you own or have permission to distribute. Illegal, abusive, exploitative, or infringing content is prohibited. Use Report this file or Support & report misuse to contact the service’s published abuse address. Never open an unexpected file just because its download is verified.",
-                )
+                InfoParagraph("What goes to Quanta Share") {
+                    append("Quanta Share uploads only ")
+                    strong("files you select and confirm")
+                    append(", with their names, sizes and file types. The service receives your network address and request metadata to deliver files, limit requests and prevent abuse.")
+                }
+                InfoParagraph("Your account") {
+                    append("You can share without signing in. Saving to Cloud requires ")
+                    strong("Google sign-in")
+                    append(" and uses your display name and account photo. You can edit your display name in Profile.")
+                }
+                InfoParagraph("Find your files") {
+                    strong("With your permission")
+                    append(", Quanta Share searches the names of photos, videos and audio files you allow it to access. Search runs ")
+                    strong("on your device")
+                    append(" without uploading files or filenames. If you decline, you can still share and save files with Android’s file picker.")
+                }
+                InfoParagraph("Encryption and verification") {
+                    append("Connections use ")
+                    strong("HTTPS")
+                    append(". Public uploads are ")
+                    strong("encrypted at rest")
+                    append(" on Quanta Share storage. The server manages the keys. Encryption is ")
+                    strong("not end-to-end")
+                    append(". Before saving a verified download, the app checks it against the server’s SHA-256 hash.")
+                }
+                InfoParagraph("Who can access files") {
+                    strong("Anyone with a share link or QR code")
+                    append(" can download its file. There is no public file directory. Keep links to private files private. The service owner can access stored files for support. Administrators can remove files and revoke links to address abuse or operational needs.")
+                }
+                InfoParagraph("Link controls") {
+                    append("Senders can set an ")
+                    strong("expiry")
+                    append(" or allow ")
+                    strong("one recipient per file")
+                    append(". One-time links disable previews and reserve a download session that can resume for up to 24 hours or until the link expires, whichever comes first. Expiring a link keeps its private Cloud copy. Keep your own copy of important files.")
+                }
+                InfoParagraph("On this device") {
+                    strong("Android Keystore")
+                    append(" protects the keys used to encrypt link history, upload capabilities and temporary transfer copies. App backups ")
+                    strong("exclude local history and temporary copies")
+                    append(". Transfers need temporary storage. The app removes temporary copies after successful transfers. Files you save in a folder are ordinary files managed by that folder’s provider.")
+                }
+                InfoParagraph("Share responsibly") {
+                    append("Share only content you ")
+                    strong("own or have permission to distribute")
+                    append(". Illegal, abusive, exploitative or infringing content is prohibited. Use ")
+                    strong("Report this file")
+                    append(" or ")
+                    strong("Support & report misuse")
+                    append(" to contact the service’s published abuse address. Never open an unexpected file just because its download is verified.")
+                }
             }
         }
     }
 }
 
 @Composable
-private fun InfoParagraph(title: String, body: String) {
+private fun InfoParagraph(title: String, body: String) = InfoParagraph(title) { append(body) }
+
+private fun AnnotatedString.Builder.strong(text: String) {
+    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(text) }
+}
+
+@Composable
+private fun InfoParagraph(title: String, body: AnnotatedString.Builder.() -> Unit) {
     Surface(
         Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = settingsCardColor(),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 title,
                 style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.primary,
             )
             Text(
-                body,
+                buildAnnotatedString(body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

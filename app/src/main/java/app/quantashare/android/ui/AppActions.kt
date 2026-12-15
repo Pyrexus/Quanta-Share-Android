@@ -70,4 +70,6 @@ data class AppActions(
     val downloadUpdate: () -> Unit = {},
     val installUpdate: () -> Unit = {},
     val updateNotifications: () -> Unit = {},
+    val openRepository: () -> Unit = {},
+    val supportDevelopment: () -> Unit = {},
 )
